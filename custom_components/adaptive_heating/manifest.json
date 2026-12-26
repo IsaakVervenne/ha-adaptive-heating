@@ -2,6 +2,7 @@
   "domain": "adaptive_heating",
   "name": "Adaptive Heating",
   "after_dependencies": ["recorder", "schedule"],
+  "categories": ["climate.thermostats_heating"],
   "codeowners": ["@IsaakVervenne", "@tobethieren"],
   "config_flow": true,
   "documentation": "https://github.com/IsaakVervenne/ha-adaptive-heating",

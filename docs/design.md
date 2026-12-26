@@ -63,12 +63,15 @@ M' = g*(T - M)
 why the plan can stop early: a warm radiator keeps heating the room after the boiler stops.
 
 The fit minimises the error of two-hour forecasts, because that is what the planner needs. It is pulled gently towards
-ordinary starting values, so little data gives a dull model and not a wild one.
+ordinary starting values, so with little data the model stays close to an average room.
+
+Gaps of up to 30 minutes in the log, for example after a restart, are bridged with a straight line. The forecast can start
+from such rows, but the fit and the judgement skip them.
 
 ## Decisions
 
 - **The model has to earn control.** It steers only while its one-hour forecasts over the last 18 hours are good enough.
-- **Observe first.** A new entry switches nothing until its `Control` switch is turned on. In the meantime it learns from
+- **Observe first.** A new entry switches nothing until its `Control heating` switch is turned on. In the meantime it learns from
   whatever controls the heating now.
 - **Its own log, not the recorder.** The recorder may exclude entities or keep only a few days. It is used once, at setup,
   to start from existing history.
