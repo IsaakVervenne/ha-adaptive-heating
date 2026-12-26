@@ -18,12 +18,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     ATTR_ENTITY_ID,
     ATTR_UNIT_OF_MEASUREMENT,
-    EVENT_HOMEASSISTANT_STOP,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
     UnitOfTemperature,
 )
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, State, callback, split_entity_id
+from homeassistant.core import CALLBACK_TYPE, HassJob, HomeAssistant, State, callback, split_entity_id
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
@@ -72,6 +71,10 @@ _LOGGER = logging.getLogger(__name__)
 
 _INTERVAL = timedelta(minutes=1)
 _SEND_TIMEOUT = 20  # seconds
+_STOP_TRIES = 3  # Home Assistant gives all integrations together 20 s to stop
+_STOP_SEND_TIMEOUT = 5  # seconds
+_STOP_WAIT = 1.0  # seconds
+_LATE_ANSWER = 300  # seconds in which a device that is read out now and then may still report an earlier command
 _ANSWER_TIME = 50  # seconds the heat source gets to follow a command before it is repeated
 _MAX_ATTEMPTS = 3  # unanswered commands before it counts as a problem
 _FIT_EVERY = 20 * 3600  # seconds; with the hour below this means once a night
@@ -91,6 +94,8 @@ class Problem(StrEnum):
     SENSOR_STUCK = "sensor_stuck"
     SOURCE_UNAVAILABLE = "source_unavailable"
     SOURCE_NOT_FOLLOWING = "source_not_following"
+    LEFT_ON = "left_on"
+    OTHER_ROOM_UNKNOWN = "other_room_unknown"
     SCHEDULE_UNAVAILABLE = "schedule_unavailable"
     INTERNAL_ERROR = "internal_error"
 
@@ -148,6 +153,9 @@ class AdaptiveHeating:
         self._told_since = 0.0
         self._sent: bool | None = None  # last command, when, and how often without result
         self._sent_at = 0.0
+        self._sent_since = 0.0  # when the command last changed
+        self._letting_go: float | None = None  # not in control any more, but not off yet; checked until at least then
+        self._ahead: dict[str, tuple[float, float]] = {}  # sensors with a time stamp in the future
         self._attempts = 0
         self._send_failed = False
         self._away_since: float | None = None
@@ -182,6 +190,7 @@ class AdaptiveHeating:
                 )
         else:
             await self._load_history()
+        ir.async_delete_issue(self.hass, DOMAIN, self._issue_id(Problem.LEFT_ON))
         config = self.entry.data
         watched = [config[CONF_HEAT_SOURCE], *config.get(CONF_WINDOWS, []), *config.get(CONF_PRESENCE, [])]
         if config.get(CONF_SCHEDULE):
@@ -189,7 +198,8 @@ class AdaptiveHeating:
         self._removers = [
             async_track_time_interval(self.hass, self._on_time, _INTERVAL, name=f"{DOMAIN} {self.entry.title}"),
             async_track_state_change_event(self.hass, watched, self._on_change),
-            self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._on_stop),
+            # Before the stop event: on that event other integrations close the connection to the heat source.
+            self.hass.async_add_shutdown_job(HassJob(self.async_stop, f"{DOMAIN} off", cancel_on_shutdown=False)),
         ]
         await self.async_run()
 
@@ -201,11 +211,21 @@ class AdaptiveHeating:
             remove()
         async with self._lock:
             self._closed = True
-            if self.control and self._told is not False:
-                await self._send(False)
             await self._store.async_save(self._as_dict())
+            is_off = await self._off_for_good() if self.control or self._letting_go is not None else True
         for problem in list(self._issues):
             ir.async_delete_issue(self.hass, DOMAIN, self._issue_id(problem))
+        if not is_off:
+            self._create_issue(Problem.LEFT_ON)
+
+    async def _off_for_good(self) -> bool:
+        """Say off even when it seems off already: a device that answers late may still be about to report on."""
+        for _ in range(_STOP_TRIES):
+            sent = await self._send(False, _STOP_SEND_TIMEOUT)
+            if sent and self.source.follows(self.hass.states.get(self.source.entity_id), False):
+                return True
+            await asyncio.sleep(_STOP_WAIT)
+        return bool(self.source.follows(self.hass.states.get(self.source.entity_id), False)) and not self._send_failed
 
     async def async_remove_store(self) -> None:
         """Forget everything."""
@@ -220,9 +240,6 @@ class AdaptiveHeating:
             self._week_at = 0.0
         await self.async_run()
 
-    async def _on_stop(self, _: Any) -> None:
-        await self.async_stop()
-
     @callback
     def async_add_listener(self, listener: CALLBACK_TYPE) -> CALLBACK_TYPE:
         """Call `listener` after every run."""
@@ -234,11 +251,16 @@ class AdaptiveHeating:
     async def async_set_control(self, control: bool) -> None:
         """Start or stop switching the heat source. It is left off when we let go."""
         async with self._lock:
-            if self.control and not control and self._told is not False:
+            now = dt_util.utcnow().timestamp()
+            if self.control and not control:
+                pending = self._sent is True and self._told is not True
+                self._letting_go = now + _LATE_ANSWER if pending else now
                 await self._send(False)
+            elif control and not self.control:
+                self._letting_go = None
+                self._sent = None
             self.control = control
             self._attempts = 0
-            self._sent = None
         await self._changed_by_user()
 
     async def async_set_enabled(self, enabled: bool) -> None:
@@ -278,7 +300,7 @@ class AdaptiveHeating:
             except Exception:
                 _LOGGER.exception("Run failed for %s, heat source goes off", self.entry.title)
                 self._set_problem(Problem.INTERNAL_ERROR, True, now)
-                if self.control:
+                if self.control or self._letting_go is not None:
                     await self._send(False)
             self._update_issues(now)
         for listener in list(self._listeners):
@@ -286,6 +308,7 @@ class AdaptiveHeating:
 
     async def _run(self, now: float) -> None:
         source_state = self.hass.states.get(self.source.entity_id)
+        self._clamp_clock(now)
         self._follow_source(source_state, now)
         room, from_backup = self._read_room(now)
         window_open = any(self._is_on(entity_id) for entity_id in self.entry.data.get(CONF_WINDOWS, []))
@@ -299,7 +322,7 @@ class AdaptiveHeating:
 
         targets = await self._targets(now)
         heating = self._told if self._told is not None else bool(self._sent)
-        since_minutes = (now - self._told_since) / 60
+        since_minutes = (now - (self._told_since if self._told is not None else self._sent_since)) / 60
         if new_sample or not self.engine.planned_for(targets):
             await self._forecast(now, targets, heating, since_minutes)
         if new_sample:
@@ -315,11 +338,15 @@ class AdaptiveHeating:
                 enabled=self.enabled,
                 window_open=window_open,
                 sudden_drop=self.engine.log.dropping(),
-                other_room_too_hot=self._other_room_too_hot(),
+                other_room_too_hot=self._other_room_too_hot(now),
             )
         )
         if self.control:
             await self._steer(decision.heat, source_state, now)
+        elif self._letting_go is not None:
+            await self._steer(False, source_state, now)
+            if self.source.follows(source_state, False) and now >= self._letting_go:
+                self._letting_go = None
 
         self.status = Status(
             decision, room, targets, self.source.is_heating(self.hass.states.get(self.source.entity_id))
@@ -333,6 +360,36 @@ class AdaptiveHeating:
             self._store.async_delay_save(self._as_dict, 1)
 
     # Reading ------------------------------------------------------------------------------------------------------
+
+    def _clamp_clock(self, now: float) -> None:
+        """The clock can go back, for example when a computer without a battery finds the network. Forget the future."""
+        self._told_since = min(self._told_since, now)
+        self._sent_at = min(self._sent_at, now)
+        self._sent_since = min(self._sent_since, now)
+        self._fit_at = min(self._fit_at, now)
+        self._fit_tried_at = min(self._fit_tried_at, now)
+        self._saved_at = min(self._saved_at, now)
+        self._week_at = min(self._week_at, now)
+        self._sampled_at = min(self._sampled_at, now)
+        if self._away_since is not None:
+            self._away_since = min(self._away_since, now)
+        if self._letting_go is not None:
+            self._letting_go = min(self._letting_go, now + _LATE_ANSWER)
+        self.problems = {problem: min(since, now) for problem, since in self.problems.items()}
+
+    def _read_fresh(self, entity_id: str, now: float) -> float | None:
+        """Temperature of a sensor that reported recently enough."""
+        state = self.hass.states.get(entity_id)
+        value = read_temperature(self.hass, state)
+        if value is None:
+            return None
+        reported = state.last_reported.timestamp()
+        if reported > now:  # the clock went back: count from when we first saw this report
+            stamp, seen = self._ahead.get(entity_id, (0.0, 0.0))
+            seen = min(seen, now) if stamp == reported else now
+            self._ahead[entity_id] = (reported, seen)
+            reported = seen
+        return value if now - reported <= self.options[CONF_MAX_SENSOR_AGE] * 60 else None
 
     def _follow_source(self, state: State | None, now: float) -> None:
         """Keep track of how long the heat source has been on, whoever switched it."""
@@ -349,11 +406,8 @@ class AdaptiveHeating:
     def _read_room(self, now: float) -> tuple[float | None, bool]:
         """Return the temperature and whether it comes from the backup sensor."""
         config = self.entry.data
-        limit = self.options[CONF_MAX_SENSOR_AGE] * 60
         for key in (CONF_ROOM_SENSOR, CONF_BACKUP_SENSOR):
-            state = self.hass.states.get(config[key]) if config.get(key) else None
-            value = read_temperature(self.hass, state)
-            if value is not None and now - state.last_reported.timestamp() <= limit:
+            if config.get(key) and (value := self._read_fresh(config[key], now)) is not None:
                 return value, key == CONF_BACKUP_SENSOR
         return None, False
 
@@ -361,11 +415,9 @@ class AdaptiveHeating:
         entity_id = self.entry.data.get(CONF_OUTDOOR)
         return read_temperature(self.hass, self.hass.states.get(entity_id)) if entity_id else None
 
-    def _other_room_too_hot(self) -> bool:
-        rooms = (
-            read_temperature(self.hass, self.hass.states.get(entity_id))
-            for entity_id in self.entry.data.get(CONF_LIMIT_SENSORS, [])
-        )
+    def _other_room_too_hot(self, now: float) -> bool:
+        rooms = [self._read_fresh(entity_id, now) for entity_id in self.entry.data.get(CONF_LIMIT_SENSORS, [])]
+        self._set_problem(Problem.OTHER_ROOM_UNKNOWN, None in rooms, now)
         return any(value is not None and value >= self.options[CONF_LIMIT_TEMPERATURE] for value in rooms)
 
     def _is_on(self, entity_id: str) -> bool:
@@ -497,7 +549,7 @@ class AdaptiveHeating:
     async def _steer(self, heat: bool, state: State | None, now: float) -> None:
         if _missing(state):
             return  # commands would get lost; it is told as soon as it is back
-        if self.source.is_set(state) == heat:
+        if self.source.follows(state, heat) and self._sent in (None, heat):
             self._attempts = 0
             keep_alive = self.options[CONF_KEEP_ALIVE] * 60
             if heat and keep_alive and now - self._sent_at >= keep_alive:
@@ -508,10 +560,14 @@ class AdaptiveHeating:
         self._attempts = self._attempts + 1 if self._sent == heat else 1
         await self._send(heat)
 
-    async def _send(self, heat: bool) -> None:
-        self._sent, self._sent_at = heat, dt_util.utcnow().timestamp()
+    async def _send(self, heat: bool, within: float = _SEND_TIMEOUT) -> bool:
+        """Give the command. False when it was not accepted; the next run tries again."""
+        now = dt_util.utcnow().timestamp()
+        if self._sent != heat:
+            self._sent_since = now
+        self._sent, self._sent_at = heat, now
         try:
-            async with asyncio.timeout(_SEND_TIMEOUT):
+            async with asyncio.timeout(within):
                 await self.source.async_set(heat)
         except (HomeAssistantError, TimeoutError, vol.Invalid) as err:
             if not self._send_failed:
@@ -519,6 +575,7 @@ class AdaptiveHeating:
             self._send_failed = True
         else:
             self._send_failed = False
+        return not self._send_failed
 
     # Problems and storage -----------------------------------------------------------------------------------------
 
@@ -531,18 +588,21 @@ class AdaptiveHeating:
     def _issue_id(self, problem: Problem) -> str:
         return f"{problem}_{self.entry.entry_id}"
 
+    def _create_issue(self, problem: Problem) -> None:
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            self._issue_id(problem),
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=problem,
+            translation_placeholders={"name": self.entry.title, "source": self.source.entity_id},
+        )
+
     def _update_issues(self, now: float) -> None:
         lasting = {problem for problem, since in self.problems.items() if now - since >= _ISSUE_AFTER}
         for problem in lasting - self._issues:
-            ir.async_create_issue(
-                self.hass,
-                DOMAIN,
-                self._issue_id(problem),
-                is_fixable=False,
-                severity=ir.IssueSeverity.WARNING,
-                translation_key=problem,
-                translation_placeholders={"name": self.entry.title, "source": self.source.entity_id},
-            )
+            self._create_issue(problem)
         for problem in self._issues - lasting:
             ir.async_delete_issue(self.hass, DOMAIN, self._issue_id(problem))
         self._issues = lasting
@@ -552,6 +612,7 @@ class AdaptiveHeating:
             "engine": self.engine.as_dict(),
             "control": self.control,
             "enabled": self.enabled,
+            "letting_go": self._letting_go,
             "manual": self.manual,
             "away_since": self._away_since,
             "was_away": self._was_away,
@@ -563,6 +624,7 @@ class AdaptiveHeating:
     def _restore(self, data: dict[str, Any]) -> None:
         self.control = bool(data["control"])
         self.enabled = bool(data["enabled"])
+        self._letting_go = data["letting_go"]
         self.manual = tuple(data["manual"]) if data["manual"] else None
         self._away_since = data["away_since"]
         self._was_away = data["was_away"]

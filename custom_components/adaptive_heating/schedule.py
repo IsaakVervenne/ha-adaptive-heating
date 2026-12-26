@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from datetime import datetime, time, timedelta
 from typing import Any
 
+from .const import MAX_TARGET, MIN_TARGET
+
 _DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _END_OF_DAY = time(23, 59, 59)
 
@@ -15,11 +17,12 @@ def _as_time(value: time | str) -> time:
 
 
 def _block_temperature(block: Mapping[str, Any], comfort: float) -> float:
-    """A block may carry its own temperature in its extra data: `temperature: 21`."""
+    """A block may carry its own temperature in its extra data: `temperature: 21`. Impossible ones are ignored."""
     try:
-        return float((block.get("data") or {}).get("temperature", comfort))
+        own = float((block.get("data") or {}).get("temperature", comfort))
     except TypeError, ValueError:
         return comfort
+    return own if MIN_TARGET <= own <= MAX_TARGET else comfort
 
 
 def changes_from_week(

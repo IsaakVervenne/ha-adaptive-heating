@@ -8,6 +8,8 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .const import VALUE_DOMAINS
 
+_MARGIN = 0.05  # share of the distance between on and off that a device may round or clamp
+
 
 class HeatSource:
     """Reads and switches the heat source. `on_value` and `off_value` are for climate and number entities."""
@@ -27,9 +29,10 @@ class HeatSource:
             )
         self._on_value = on_value
         self._off_value = off_value
+        self._margin = _MARGIN * (on_value - off_value) if self.domain in VALUE_DOMAINS else 0
 
     def is_set(self, state: State | None) -> bool | None:
-        """Whether it is told to heat. None when that cannot be known."""
+        """Whether it is told to heat, or may be. None when that cannot be known."""
         if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
             return None
         if self.domain not in VALUE_DOMAINS:
@@ -44,14 +47,30 @@ class HeatSource:
             value = float(value)
         except TypeError, ValueError:
             return None
-        return abs(value - self._on_value) < abs(value - self._off_value)
+        if value <= self._off_value + self._margin:
+            return False
+        if value < self._on_value - self._margin and state.attributes.get("hvac_action") is not None:
+            return self._acts(state)  # somebody chose a setting in between: see what it does with it
+        return True  # it may be heating, so it counts as on
+
+    def follows(self, state: State | None, heat: bool) -> bool | None:
+        """Whether it is set to what we want. A setting in between is neither on nor off. None when unknown."""
+        told = self.is_set(state)
+        if told is None or self.domain not in VALUE_DOMAINS or state.state == "off":
+            return None if told is None else told == heat
+        value = float(state.attributes["temperature"] if self.domain == "climate" else state.state)
+        return value >= self._on_value - self._margin if heat else value <= self._off_value + self._margin
+
+    @staticmethod
+    def _acts(state: State) -> bool:
+        return state.attributes["hvac_action"] in ("heating", "preheating")
 
     def is_heating(self, state: State | None) -> bool | None:
         """Whether heat is really being made, as far as the entity tells."""
         told = self.is_set(state)
         if told is None or self.domain != "climate" or state.attributes.get("hvac_action") is None:
             return told
-        return state.attributes["hvac_action"] in ("heating", "preheating")
+        return self._acts(state)
 
     async def async_set(self, heat: bool, context: Context | None = None) -> None:
         """Switch it. Raises when the service call fails."""

@@ -91,6 +91,15 @@ def test_sensor_that_gets_stuck_cold(use_model: bool) -> None:
     assert max(result.room[i] for i in result.between(5.25, 7)) < 26
 
 
+@pytest.mark.parametrize(("max_burn", "heater"), [(60, 1.0), (90, 1.8)])
+def test_sensor_that_is_stuck_with_a_short_longest_burn(max_burn: float, heater: float) -> None:
+    """No single burn is long enough to notice it, so the burns are added up."""
+    result = run(new_engine(max_burn=max_burn), House(heater=heater), 2, read=lambda _: 17.0, learn_model=False)
+    assert result.reason[-1] == Reason.SENSOR_STUCK
+    assert sum(result.heat) / 12 < 2.5
+    assert max(result.room) < 25
+
+
 def test_model_steers_again_soon_after_a_short_outage() -> None:
     engine, house = learned()
     for _ in range(20):

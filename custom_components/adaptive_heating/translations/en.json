@@ -221,6 +221,14 @@
     "internal_error": {
       "title": "{name}: internal error",
       "description": "Heating is off because of an error in Adaptive Heating. The log has the details. Please report it with the diagnostics file."
+    },
+    "left_on": {
+      "title": "{name}: the heat source may still be on",
+      "description": "`{source}` was told to stop, but did not confirm it, and Adaptive Heating no longer watches it. Check the device."
+    },
+    "other_room_unknown": {
+      "title": "{name}: another room is not guarded",
+      "description": "A sensor of a room that may not get too hot is missing or silent for too long. The limit for that room does not work until it is back."
     }
   }
 }

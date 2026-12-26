@@ -221,6 +221,14 @@
     "internal_error": {
       "title": "{name}: interne fout",
       "description": "De verwarming staat uit door een fout in Adaptive Heating. De details staan in het logboek. Meld het met het diagnosebestand."
+    },
+    "left_on": {
+      "title": "{name}: de warmtebron staat misschien nog aan",
+      "description": "`{source}` kreeg het commando om te stoppen maar bevestigde dat niet, en Adaptive Heating kijkt er niet meer naar. Controleer het toestel."
+    },
+    "other_room_unknown": {
+      "title": "{name}: een andere kamer wordt niet bewaakt",
+      "description": "Een sensor van een kamer die niet te warm mag worden, ontbreekt of zwijgt te lang. De grens voor die kamer werkt niet tot hij terug is."
     }
   }
 }

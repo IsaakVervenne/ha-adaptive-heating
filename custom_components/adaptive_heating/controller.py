@@ -14,6 +14,7 @@ from .rules import DEAD_TIME, Learned
 
 FLOOR = 7.0  # below this the room is heated even with a window open
 _SENSOR_GRACE = 300  # seconds a sensor may be missing before the heating goes off
+_MAX_STEP = 10  # minutes between two runs that still count as heated: a longer gap says nothing
 _REST = 30  # minutes off after the longest allowed burn
 _MODEL_NET = 0.3  # K below the tolerance at which the rules overrule the model
 
@@ -94,8 +95,9 @@ class ControllerState:
     """Memory between runs. Stored, so that a restart does not reset the safety checks."""
 
     room_seen: float | None = None  # when a usable temperature was last seen
-    value: float | None = None  # last temperature and since when it has not changed
-    value_since: float | None = None
+    value: float | None = None  # last temperature, and how many minutes were heated since it last changed
+    heated: float = 0
+    last_run: float | None = None
     stuck: bool = False
     resting: bool = False  # after the longest allowed burn
     preheating: bool = False
@@ -119,17 +121,20 @@ class Controller:
         return self._respect_minimum_times(wanted, inputs, settings)
 
     def _follow_sensor(self, inputs: Inputs, settings: Settings) -> None:
-        state = self.state
-        if state.room_seen is None:
-            state.room_seen = inputs.now  # the grace period starts at the first run
+        state, now = self.state, inputs.now
+        passed = 0.0 if state.last_run is None else min(_MAX_STEP, max(0.0, (now - state.last_run) / 60))
+        state.last_run = now
+        # The grace period starts at the first run. The clock may have gone back since the last one.
+        state.room_seen = now if state.room_seen is None else min(state.room_seen, now)
         if inputs.room is None:
             return
-        state.room_seen = inputs.now
+        state.room_seen = now
         if inputs.room != state.value:
-            state.value, state.value_since, state.stuck = inputs.room, inputs.now, False
+            state.value, state.heated, state.stuck = inputs.room, 0, False
         elif inputs.heating:
-            unchanged = min((inputs.now - state.value_since) / 60, inputs.since_minutes)
-            if unchanged >= settings.stuck_after:
+            # Added up over burns: with a short longest burn, one burn alone would never be long enough.
+            state.heated += min(passed, inputs.since_minutes)
+            if state.heated >= settings.stuck_after:
                 state.stuck = True
 
     def _safety(self, inputs: Inputs, settings: Settings) -> Decision | None:
@@ -153,12 +158,12 @@ class Controller:
             state.resting = False
         if state.resting:
             return off(Reason.LONGEST_BURN)
+        if inputs.other_room_too_hot:
+            return off(Reason.OTHER_ROOM_TOO_HOT)
         if inputs.room < FLOOR:
             return Decision(True, Reason.FLOOR, Source.SAFETY)
         if inputs.window_open:
             return off(Reason.WINDOW_OPEN)
-        if inputs.other_room_too_hot:
-            return off(Reason.OTHER_ROOM_TOO_HOT)
         if inputs.sudden_drop and not inputs.heating and inputs.room > inputs.targets[0][1] - settings.tolerance - 1:
             return off(Reason.SUDDEN_DROP)
         return None

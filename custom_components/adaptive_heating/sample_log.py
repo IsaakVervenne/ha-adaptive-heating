@@ -37,8 +37,12 @@ class SampleLog:
         slot = int(now // STEP_SECONDS)
         if self.first is None:
             self.first = slot
-        if slot < self.first + len(self._rows):
-            return  # same step again, or the clock went back
+        if slot < self.first:
+            self.first, self._rows = slot, []
+        elif slot < self.last:  # the clock went back: these rows lie in the future now
+            del self._rows[slot - self.first :]
+        elif slot == self.last:
+            return  # same step again
         missing = slot - self.first - len(self._rows)
         if missing > KEEP:
             self.first, self._rows, missing = slot, [], 0

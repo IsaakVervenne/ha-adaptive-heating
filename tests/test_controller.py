@@ -78,6 +78,26 @@ def test_stuck_sensor_goes_off_and_stays_off_until_it_moves() -> None:
     assert decide(replace(later, room=16.9), controller).heat
 
 
+def test_stuck_sensor_is_found_over_several_short_burns() -> None:
+    """With a longest burn of an hour, no single burn is long enough to notice it."""
+    controller, heating, since = Controller(), True, 0
+    for minute in range(400):
+        inputs = replace(COLD, now=NOW + minute * 60, heating=heating, since_minutes=minute - since)
+        decision = decide(inputs, controller, max_burn=60)
+        if decision.heat != heating:
+            heating, since = decision.heat, minute
+    assert decision.reason is Reason.SENSOR_STUCK
+    assert controller.state.heated <= 125
+
+
+def test_grace_period_when_the_clock_goes_back() -> None:
+    controller = Controller()
+    decide(ON, controller)
+    gone = replace(ON, room=None)
+    assert decide(replace(gone, now=NOW - 10_000), controller).reason is Reason.SENSOR_WAIT
+    assert decide(replace(gone, now=NOW - 9_600), controller).reason is Reason.NO_SENSOR
+
+
 def test_steady_room_without_heating_is_not_stuck() -> None:
     controller = Controller()
     steady = replace(COLD, room=20.0, since_minutes=600)
@@ -97,6 +117,7 @@ def test_frost_floor_heats_with_a_window_open_but_not_without_a_sensor() -> None
     freezing = replace(COLD, room=6.0, window_open=True)
     assert decide(freezing) == Decision(True, Reason.FLOOR, Source.SAFETY)
     assert not decide(replace(freezing, enabled=False)).heat
+    assert decide(replace(freezing, other_room_too_hot=True)).reason is Reason.OTHER_ROOM_TOO_HOT
 
 
 def test_sudden_drop_waits_but_not_in_a_really_cold_room() -> None:

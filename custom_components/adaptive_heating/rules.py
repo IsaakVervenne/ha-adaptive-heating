@@ -52,8 +52,9 @@ class RuleLearner:
 
     def update(self, now: float, room: float | None, heating: bool, disturbed: bool = False) -> None:
         """Feed one sample. A gap, a missing value or a disturbance drops the running cycle."""
-        passed = 0.0 if self._last is None else max(0.0, now - self._last)
-        gap = passed > _MAX_GAP
+        passed = 0.0 if self._last is None else now - self._last
+        gap = not 0 <= passed <= _MAX_GAP  # below 0: the clock went back
+        passed = max(0.0, passed)
         self._last = now
         charge_before = self.charge
         if heating:

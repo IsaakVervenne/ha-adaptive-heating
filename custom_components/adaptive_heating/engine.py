@@ -98,7 +98,7 @@ class Engine:
             max_preheat=settings.max_preheat,
         )
         last = self.forecast
-        if last and last.error is not None and now - last.judged_at < _JUDGE_EVERY:
+        if last and last.error is not None and 0 <= now - last.judged_at < _JUDGE_EVERY:
             return Forecast(now, targets, plan, last.error, last.judged_at)
         return Forecast(now, targets, plan, model.recent_error(series, params, newest), now)
 
@@ -119,7 +119,7 @@ class Engine:
         usable = (
             self.use_model
             and self.model_trusted
-            and inputs.now - self.forecast.made_at < _PLAN_VALID
+            and 0 <= inputs.now - self.forecast.made_at < _PLAN_VALID
             and self.planned_for(inputs.targets)
         )
         self.plan = self.forecast.plan if usable else None

@@ -198,6 +198,16 @@ def test_short_gaps_are_bridged_and_long_ones_are_not() -> None:
     assert np.isnan(series.room[13])  # now missing stays missing
 
 
+def test_log_drops_the_future_when_the_clock_goes_back() -> None:
+    log = SampleLog()
+    for step in range(10):
+        log.add(step * STEP, 18 + step, 5, 0, False)
+    log.add(4 * STEP, 30, 5, 0, False)
+    assert log.series(52, 5).room.tolist() == [18, 19, 20, 21, 30]
+    log.add(-STEP, 17, 5, 0, False)
+    assert len(log) == 1
+
+
 def test_log_survives_storage() -> None:
     log = SampleLog()
     log.add(300, 18.123, None, 0.5, True)
@@ -251,6 +261,13 @@ def test_schedule_blocks_and_own_temperature() -> None:
     during = minutes_and_targets(week, now.replace(hour=8))
     assert during[0][1] == 20
     assert during[1] == (1, 16)
+
+
+@pytest.mark.parametrize("own", [68, -3, "warm", None, "nan"])
+def test_impossible_block_temperature_is_ignored(own: object) -> None:
+    """68 is a comfortable room in °F and an oven in °C."""
+    week = {"monday": [{"from": time(7), "to": time(9), "data": {"temperature": own}}]}
+    assert minutes_and_targets(week, datetime(2025, 1, 6, 8, tzinfo=BRUSSELS))[0][1] == 20
 
 
 def test_schedule_joins_blocks_over_midnight() -> None:

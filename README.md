@@ -31,9 +31,9 @@ Several integrations learn how a room heats up, and most people are better serve
   scheduler you already have at the right time.
 - [Thermocast](https://github.com/drumtorben/thermocast) plans heating blocks for boilers that are too large.
 
-Adaptive Heating does less than RoomMind. It adds three things for the case of one on/off source: it only observes until
-you give it control, the model steers only while its recent forecasts were good, and one sensor tells in plain words why
-it heats or waits.
+Adaptive Heating does less than RoomMind. It is a small setup for one on/off source: you pick a sensor, a source and a
+schedule. Like Thermocast, it only observes until you give it control. The model steers only while its recent forecasts
+were good, and one sensor tells in plain words why it heats or waits.
 
 ## Installation
 
@@ -51,7 +51,8 @@ Home Assistant.
 ## First use
 
 1. Make a schedule helper under **Settings > Devices & services > Helpers**. Its blocks are the hours in which you want
-   comfort. A block can have its own temperature: put `temperature: 21` in its additional data.
+   comfort. A block can have its own temperature in °C: put `temperature: 21` in its additional data. Values outside 7 to
+   25 are ignored.
 2. Add **Adaptive Heating** under **Settings > Devices & services**. Pick the room sensor, the heat source, the schedule
    and an outdoor sensor or weather entity. For a thermostat or a number, also tell what "on" and "off" mean, for
    example 28 °C and 8 °C.
@@ -98,13 +99,19 @@ Everything is set in the UI, in °C and minutes. The entities can be changed lat
 
 The integration treats "off" as the safe state. It turns the heat source off in these cases:
 
-- There is no usable room temperature for five minutes. This includes a sensor that has gone silent.
-- The room temperature does not change during two hours of heating.
+- The room sensor has been unavailable for five minutes. A sensor that goes silent without becoming unavailable, for
+  example with an empty battery, counts as missing only after the **Oldest usable measurement**, which is 120 minutes by
+  default. Lower it if your sensor reports often.
+- The room temperature does not change during two hours of heating, added up over the burns.
 - The room or another chosen room is too hot, a window is open, or a burn has lasted too long.
-- An error occurs in the integration, the integration is unloaded, or Home Assistant shuts down normally.
+- An error occurs in the integration, you turn off **Control heating**, or the integration is unloaded.
+- Home Assistant shuts down normally. The command is sent before other integrations disconnect, but a slow device can
+  still miss it.
 
-If the heat source does not follow a command, the command is repeated every minute and reported as a problem. When a
-device returns after an outage, it is corrected immediately.
+If the heat source does not follow a command, the command is repeated every minute and reported as a problem. This goes on
+after you turn off **Control heating**, until the source reports that it is off. When the integration is unloaded it tries
+three times and leaves a warning under repairs if the source still seems on. When a device returns after an outage, it is
+corrected immediately. A missing sensor in another room is reported, but does not stop the heating.
 
 Some risks remain that software in Home Assistant cannot cover:
 
@@ -177,6 +184,7 @@ Suggestions and bugs are welcome as [issues](https://github.com/IsaakVervenne/ha
 
 Isaak Vervenne and Tobe Thieren made this. It started as the heating control of a student room, where a stepper motor
 turns the knob of the wall thermostat. This repository is a new and more general version of that control, written with AI
-coding agents (Claude Code). Isaak set the goals and limits, decides on the direction and reviews the result.
+coding agents (Claude Code). Isaak set the goals and limits and decides on the direction. A second agent reviewed the code
+and the safety claims before publication.
 
 [MIT licence](LICENSE)

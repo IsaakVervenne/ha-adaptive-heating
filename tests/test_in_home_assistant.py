@@ -17,6 +17,7 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util.dt import utcnow
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
+from custom_components.adaptive_heating import coordinator
 from custom_components.adaptive_heating.const import DOMAIN
 from custom_components.adaptive_heating.coordinator import AdaptiveHeating, Problem
 from custom_components.adaptive_heating.diagnostics import async_get_config_entry_diagnostics
@@ -32,8 +33,9 @@ CELSIUS = {"unit_of_measurement": "°C", "device_class": "temperature"}
 
 
 @pytest.fixture(autouse=True)
-async def _start(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+async def _start(hass: HomeAssistant, freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch) -> None:
     """A Monday morning at six, with a cold room and a boiler that is off."""
+    monkeypatch.setattr(coordinator, "_STOP_WAIT", 0)  # the clock stands still in these tests
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2025-01-06 06:00:00+00:00")
     assert await async_setup_component(hass, "input_boolean", {"input_boolean": {"boiler": {}, "other": {}}})
@@ -77,10 +79,12 @@ def state(hass: HomeAssistant, entity_id: str) -> str:
     return hass.states.get(entity_id).state
 
 
-def fake_boiler(hass: HomeAssistant, entity_id: str = "switch.fake", follows: bool = True) -> list[ServiceCall]:
+def fake_boiler(
+    hass: HomeAssistant, entity_id: str = "switch.fake", follows: bool = True, now: str = "off"
+) -> list[ServiceCall]:
     """A switch that can be made to ignore commands."""
     calls: list[ServiceCall] = []
-    hass.states.async_set(entity_id, "off")
+    hass.states.async_set(entity_id, now)
 
     async def handle(service_call: ServiceCall) -> None:
         if entity_id not in service_call.data["entity_id"]:
@@ -315,6 +319,135 @@ async def test_a_new_target_gets_a_new_plan_at_once(hass: HomeAssistant, freezer
     assert engine.plan is None
 
 
+# Letting go ---------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("unload", [False, True])
+async def test_letting_go_of_a_device_that_reports_late(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, unload: bool
+) -> None:
+    """The on command was given, the device still says off. It must be told to stop all the same."""
+    entry = await set_up(hass, control=False, heat_source="switch.fake")
+    calls = fake_boiler(hass, follows=False)
+    await pass_time(hass, freezer, 11, room=17.0)
+    await entry.runtime_data.async_set_control(True)
+    assert [c.service for c in calls] == ["turn_on"]
+    if unload:
+        await hass.config_entries.async_unload(entry.entry_id)
+        assert calls[-1].service == "turn_off"
+        return
+    await entry.runtime_data.async_set_control(False)
+    assert calls[-1].service == "turn_off"
+    hass.states.async_set("switch.fake", "on")  # the late report of the first command
+    given = len(calls)
+    await pass_time(hass, freezer, 3, room=17.0)
+    assert len(calls) > given
+    assert {c.service for c in calls[given:]} == {"turn_off"}
+    hass.states.async_set("switch.fake", "off")
+    await pass_time(hass, freezer, 6, room=17.0)
+    hass.states.async_set("switch.fake", "on")  # from now on it belongs to somebody else
+    given = len(calls)
+    await pass_time(hass, freezer, 3, room=17.0)
+    assert len(calls) == given
+
+
+async def test_off_is_repeated_when_letting_go_fails(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    entry = await set_up(hass, control=False, heat_source="switch.fake")
+    heating: AdaptiveHeating = entry.runtime_data
+    fake_boiler(hass)
+    await pass_time(hass, freezer, 11, room=17.0)
+    await heating.async_set_control(True)
+    assert state(hass, "switch.fake") == "on"
+    tries = []
+
+    async def fail(call: ServiceCall) -> None:
+        tries.append(call)
+        raise HomeAssistantError("no connection")
+
+    hass.services.async_register("switch", "turn_off", fail)
+    await heating.async_set_control(False)
+    await pass_time(hass, freezer, 6, room=17.0)
+    assert len(tries) >= 5
+    assert Problem.SOURCE_NOT_FOLLOWING in heating.problems
+    fake_boiler(hass, now="on")
+    await pass_time(hass, freezer, 2, room=17.0)
+    assert state(hass, "switch.fake") == "off"
+
+
+async def test_unloading_while_the_device_refuses_leaves_a_warning(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    entry = await set_up(hass, control=False, heat_source="switch.fake")
+    fake_boiler(hass)
+    await pass_time(hass, freezer, 11, room=17.0)
+    await entry.runtime_data.async_set_control(True)
+    calls = fake_boiler(hass, follows=False, now="on")
+    await hass.config_entries.async_unload(entry.entry_id)
+    assert len(calls) == 3
+    issue = f"left_on_{entry.entry_id}"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert not ir.async_get(hass).async_get_issue(DOMAIN, issue)
+
+
+# Settings between on and off, and clocks that jump --------------------------------------------------------------------
+
+
+async def test_a_thermostat_in_between_is_turned_down(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """It stands at 17.5, which is nearer to off than to on, and it heats. In a hot room that must stop."""
+
+    async def handle(service_call: ServiceCall) -> None:
+        hass.states.async_set(
+            "climate.wall", "heat", {"temperature": service_call.data["temperature"], "hvac_action": "idle"}
+        )
+
+    hass.states.async_set("climate.wall", "heat", {"temperature": 17.5, "hvac_action": "heating"})
+    await set_up(hass, control=False, heat_source="climate.wall", on_value=28.0, off_value=8.0)
+    hass.services.async_register("climate", "set_temperature", handle)
+    set_room(hass, 26.0)
+    await call(hass, "switch", "turn_on", CONTROL)
+    await pass_time(hass, freezer, 1, room=26.0)
+    assert hass.states.get("climate.wall").attributes["temperature"] == 8
+
+
+async def test_a_thermostat_that_never_tells_its_setting(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The minimum times still hold, and it is reported."""
+    asked = []
+
+    async def handle(service_call: ServiceCall) -> None:
+        asked.append(service_call.data["temperature"])
+
+    hass.states.async_set("climate.wall", "heat", {"temperature": None})
+    entry = await set_up(hass, control=False, heat_source="climate.wall", on_value=28.0, off_value=8.0)
+    hass.services.async_register("climate", "set_temperature", handle)
+    await call(hass, "switch", "turn_on", CONTROL)
+    await pass_time(hass, freezer, 30, room=17.0)
+    assert set(asked) == {28}
+    assert Problem.SOURCE_NOT_FOLLOWING in entry.runtime_data.problems
+
+
+async def test_clock_goes_back_while_the_sensor_dies(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The last report then lies in the future and would stay fresh for hours."""
+    entry = await set_up(hass, options={"max_sensor_age": 30})
+    await pass_time(hass, freezer, 11, room=17.0)
+    assert state(hass, BOILER) == "on"
+    freezer.tick(timedelta(hours=-3))
+    for _ in range(45):  # called directly: the timers of the test loop would wait for the old time
+        freezer.tick(timedelta(minutes=1))
+        await entry.runtime_data.async_run()
+    assert (state(hass, BOILER), state(hass, STATUS)) == ("off", "no_sensor")
+
+
+async def test_other_room_that_cannot_be_guarded_is_reported(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    set_room(hass, 21, "sensor.bedroom")
+    entry = await set_up(hass, limit_sensors=["sensor.bedroom"], options={"max_sensor_age": 30})
+    assert not entry.runtime_data.problems
+    await pass_time(hass, freezer, 35, room=17.0)
+    assert Problem.OTHER_ROOM_UNKNOWN in entry.runtime_data.problems
+
+
 # Stopping and restarting ------------------------------------------------------------------------------------------
 
 
@@ -335,9 +468,10 @@ async def test_stopping_home_assistant_turns_the_boiler_off(
     await set_up(hass)
     await pass_time(hass, freezer, 11, room=17.0)
     assert state(hass, BOILER) == "on"
-    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
-    await hass.async_block_till_done()
-    assert state(hass, BOILER) == "off"
+    boiler_at_stop_event = []
+    hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, lambda _: boiler_at_stop_event.append(state(hass, BOILER)))
+    await hass.async_stop(force=True)
+    assert boiler_at_stop_event == ["off"]  # other integrations disconnect on that event
 
 
 async def test_restart_keeps_choices_and_the_burn_clock(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
