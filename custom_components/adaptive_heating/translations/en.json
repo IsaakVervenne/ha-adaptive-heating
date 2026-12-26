@@ -1,0 +1,226 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Heat a room",
+        "description": "Pick the entities. It only watches and learns at first: nothing is switched until you turn on **Control heating**.",
+        "data": {
+          "name": "Name",
+          "room_sensor": "Room temperature",
+          "heat_source": "Heat source",
+          "outdoor": "Outdoor temperature",
+          "schedule": "Schedule",
+          "presence": "Presence",
+          "windows": "Windows and doors",
+          "backup_sensor": "Backup temperature sensor",
+          "limit_sensors": "Rooms that may not get too hot"
+        },
+        "data_description": {
+          "room_sensor": "The sensor that counts. Put it away from the radiator and out of the sun.",
+          "heat_source": "A switch, a thermostat, or a number with a high and a low setting. Something that protects against overheating and frost must sit behind it.",
+          "outdoor": "A sensor or a weather entity. Without it only the simple rules work.",
+          "schedule": "A schedule helper: comfort temperature inside the blocks, economy outside. A block can carry its own temperature in its additional data, as `temperature: 21`.",
+          "presence": "People or sensors. The away temperature applies when all of them are away.",
+          "windows": "Heating stops while one is open.",
+          "backup_sensor": "Used while the room sensor is missing.",
+          "limit_sensors": "For a heat source that also warms other rooms."
+        }
+      },
+      "values": {
+        "title": "What is on, what is off?",
+        "description": "Heating means setting the high value, stopping means setting the low one. For a thermostat, choose a low value that still protects against frost.",
+        "data": {
+          "on_value": "Setting for on",
+          "off_value": "Setting for off"
+        },
+        "data_description": {
+          "on_value": "Well above any target, so the heat source keeps running.",
+          "off_value": "Well below any target. For a thermostat this is also the frost protection if Home Assistant fails."
+        }
+      },
+      "reconfigure": {
+        "title": "Change entities",
+        "description": "What was learned is kept. With another room or heat source, delete this entry and make a new one.",
+        "data": {
+          "room_sensor": "Room temperature",
+          "heat_source": "Heat source",
+          "outdoor": "Outdoor temperature",
+          "schedule": "Schedule",
+          "presence": "Presence",
+          "windows": "Windows and doors",
+          "backup_sensor": "Backup temperature sensor",
+          "limit_sensors": "Rooms that may not get too hot"
+        },
+        "data_description": {
+          "room_sensor": "The sensor that counts. Put it away from the radiator and out of the sun.",
+          "heat_source": "A switch, a thermostat, or a number with a high and a low setting. Something that protects against overheating and frost must sit behind it.",
+          "outdoor": "A sensor or a weather entity. Without it only the simple rules work.",
+          "schedule": "A schedule helper: comfort temperature inside the blocks, economy outside. A block can carry its own temperature in its additional data, as `temperature: 21`.",
+          "presence": "People or sensors. The away temperature applies when all of them are away.",
+          "windows": "Heating stops while one is open.",
+          "backup_sensor": "Used while the room sensor is missing.",
+          "limit_sensors": "For a heat source that also warms other rooms."
+        }
+      }
+    },
+    "error": {
+      "own_entity": "This thermostat belongs to Adaptive Heating itself.",
+      "same_sensor": "Pick another sensor than the room sensor.",
+      "on_not_above_off": "The setting for on must be higher than the one for off."
+    },
+    "abort": {
+      "already_configured": "This heat source is already used by another Adaptive Heating entry.",
+      "reconfigure_successful": "The entities were changed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Temperatures and limits",
+        "description": "All temperatures are in °C.",
+        "data": {
+          "comfort": "Comfort temperature",
+          "eco": "Economy temperature",
+          "away": "Away temperature",
+          "tolerance": "Allowed below target",
+          "overshoot": "Allowed above target",
+          "max_preheat": "Longest preheating"
+        },
+        "data_description": {
+          "comfort": "Inside the blocks of the schedule, or always without a schedule.",
+          "eco": "Outside the blocks.",
+          "tolerance": "Smaller means more starts of the heat source.",
+          "max_preheat": "How long before a block it may start."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Limits and timing",
+            "data": {
+              "max_room": "Always off from",
+              "limit_temperature": "Too hot in another room",
+              "max_sensor_age": "Oldest usable measurement",
+              "away_delay": "Wait before away",
+              "min_on": "Shortest burn",
+              "min_off": "Shortest pause",
+              "max_burn": "Longest burn",
+              "keep_alive": "Repeat the on command every",
+              "max_model_error": "Largest model error"
+            },
+            "data_description": {
+              "max_room": "Room temperature at which heating stops, whatever is wanted.",
+              "max_sensor_age": "A sensor that is silent for longer counts as missing.",
+              "max_burn": "A pause of 30 minutes follows.",
+              "keep_alive": "For a device with its own auto-off timer. 0 means never.",
+              "max_model_error": "The model steers only while its forecasts one hour ahead are at least this good."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "comfort_not_highest": "The comfort temperature must be the highest of the three.",
+      "max_room_too_low": "The room limit must be above the comfort temperature."
+    }
+  },
+  "entity": {
+    "climate": {
+      "thermostat": {
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "schedule": "Schedule",
+              "manual": "Manual"
+            }
+          }
+        }
+      }
+    },
+    "switch": {
+      "control": {
+        "name": "Control heating"
+      },
+      "use_model": {
+        "name": "Use the model"
+      }
+    },
+    "binary_sensor": {
+      "heat_demand": {
+        "name": "Heat demand"
+      },
+      "problem": {
+        "name": "Problem"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "switched_off": "Switched off",
+          "sensor_wait": "Waiting for the sensor",
+          "no_sensor": "No usable sensor",
+          "sensor_stuck": "Sensor is stuck",
+          "room_too_hot": "Room too hot",
+          "other_room_too_hot": "Another room too hot",
+          "longest_burn": "Pause after the longest burn",
+          "floor": "Very cold room",
+          "window_open": "Window open",
+          "sudden_drop": "Sudden drop",
+          "min_on": "Finishing the shortest burn",
+          "min_off": "Finishing the shortest pause",
+          "too_cold": "Too cold",
+          "warm_enough": "Warm enough",
+          "preheating": "Preheating",
+          "planned_burn": "Planned burn",
+          "planned_later": "Burn planned later",
+          "not_needed": "No heating needed"
+        }
+      },
+      "decided_by": {
+        "name": "Decided by",
+        "state": {
+          "model": "Model",
+          "rules": "Rules",
+          "safety": "Safety"
+        }
+      },
+      "next_burn": {
+        "name": "Next burn"
+      },
+      "model_error": {
+        "name": "Model error"
+      },
+      "warm_up_rate": {
+        "name": "Warm-up rate"
+      },
+      "after_heat": {
+        "name": "After-heat"
+      }
+    }
+  },
+  "issues": {
+    "no_sensor": {
+      "title": "{name}: no usable room temperature",
+      "description": "The room sensor and the backup sensor are missing or silent for too long. Heating stays off until one is back. Check their batteries and connection."
+    },
+    "sensor_stuck": {
+      "title": "{name}: the room sensor is stuck",
+      "description": "The temperature did not change during a long burn. Heating stays off until it changes. Check the sensor, or whether `{source}` really makes heat."
+    },
+    "source_unavailable": {
+      "title": "{name}: the heat source is unavailable",
+      "description": "`{source}` cannot be reached, so it may still be heating. Check the device."
+    },
+    "source_not_following": {
+      "title": "{name}: the heat source does not follow",
+      "description": "`{source}` does not take over the commands, so it may still be heating. Check the device, and whether another automation switches it too."
+    },
+    "schedule_unavailable": {
+      "title": "{name}: the schedule cannot be read",
+      "description": "The last known week stays in use. Without one, the state of the schedule decides. Check whether the schedule helper still exists."
+    },
+    "internal_error": {
+      "title": "{name}: internal error",
+      "description": "Heating is off because of an error in Adaptive Heating. The log has the details. Please report it with the diagnostics file."
+    }
+  }
+}

@@ -42,7 +42,7 @@ class HeatSource:
             value = state.state
         try:
             value = float(value)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return None
         return abs(value - self._on_value) < abs(value - self._off_value)
 

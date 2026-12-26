@@ -6,8 +6,8 @@ heat source stops because the radiator is still warm.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
 import math
+from dataclasses import asdict, dataclass
 
 DEAD_TIME = 15  # minutes before the room reacts
 _FULL_CHARGE = 30  # minutes after which a radiator counts as fully warm

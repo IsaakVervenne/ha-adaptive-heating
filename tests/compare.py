@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ProcessPoolExecutor
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
@@ -51,7 +51,9 @@ def main() -> None:
     days = float(sys.argv[1]) if len(sys.argv) > 1 else 10
     seeds = range(1, 1 + (int(sys.argv[2]) if len(sys.argv) > 2 else 1))
     cases = [(name, use, seed, days) for name in HOUSES for seed in seeds for use in (False, True)]
-    print("room, control | K·h/day too cold | K·h/day too warm | K at start of comfort | hours on | burns | model steers")
+    print(
+        "room, control | K·h/day too cold | K·h/day too warm | K at start of comfort | hours on | burns | model steers"
+    )
     with ProcessPoolExecutor(6) as pool:
         done = list(pool.map(_case, cases))
     for name in HOUSES:

@@ -12,8 +12,8 @@ in the forecast. Plain numpy, no Home Assistant.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
 import math
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -104,8 +104,9 @@ def simulate(
         following = T + DT * (slope + D)
         M = M + DT * g * (T - M)
         if k < 0:
-            unexplained = np.clip((room[i + 1] - following) / DT, -4 * _D_MAX, 4 * _D_MAX)
-            D = np.clip(D + _D_GAIN * (unexplained - D), -_D_MAX, _D_MAX)
+            # minimum and maximum: np.clip takes several times longer on arrays this small
+            unexplained = np.minimum(np.maximum((room[i + 1] - following) / DT, -4 * _D_MAX), 4 * _D_MAX)
+            D = np.minimum(np.maximum(D + _D_GAIN * (unexplained - D), -_D_MAX), _D_MAX)
         else:
             D = D * _D_FADE
             out[:, k] = following

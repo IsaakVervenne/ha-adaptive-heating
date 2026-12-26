@@ -174,9 +174,7 @@ class Controller:
         return self._follow_rules(inputs, settings, learned, target, rise)
 
     @staticmethod
-    def _follow_plan(
-        inputs: Inputs, settings: Settings, target: float, rise: tuple[float, float] | None
-    ) -> Decision:
+    def _follow_plan(inputs: Inputs, settings: Settings, target: float, rise: tuple[float, float] | None) -> Decision:
         plan, room = inputs.plan, inputs.room
         if room < target - settings.tolerance - _MODEL_NET:
             return Decision(True, Reason.TOO_COLD, Source.RULES)

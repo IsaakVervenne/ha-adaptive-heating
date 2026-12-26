@@ -6,9 +6,10 @@ Costs are in minutes of heating.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
-import math
+from itertools import pairwise
 
 import numpy as np
 
@@ -39,7 +40,7 @@ class Plan:
 
 def next_rise(targets: Targets) -> tuple[float, float] | None:
     """The first change to a warmer target, as (minutes from now, target)."""
-    for (_, before), (minutes, target) in zip(targets, targets[1:], strict=False):
+    for (_, before), (minutes, target) in pairwise(targets):
         if target > before:
             return minutes, target
     return None

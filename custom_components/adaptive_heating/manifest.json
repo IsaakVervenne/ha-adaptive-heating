@@ -1,0 +1,13 @@
+{
+  "domain": "adaptive_heating",
+  "name": "Adaptive Heating",
+  "after_dependencies": ["recorder", "schedule"],
+  "codeowners": ["@IsaakVervenne", "@tobethieren"],
+  "config_flow": true,
+  "documentation": "https://github.com/IsaakVervenne/ha-adaptive-heating",
+  "integration_type": "device",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/IsaakVervenne/ha-adaptive-heating/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

@@ -17,11 +17,12 @@ dev = ["pytest-homeassistant-custom-component==0.13.375", "ruff==0.15.0"]
 
 [tool.uv]
 package = false
+# The version Home Assistant 2026.10 ships with. Nothing here uses it, but the test tooling patches it.
+constraint-dependencies = ["habluetooth==7.1.2"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
-markers = ["slow: closed-loop runs of several simulated weeks"]
 
 [tool.ruff]
 line-length = 120

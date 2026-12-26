@@ -1,0 +1,226 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Een kamer verwarmen",
+        "description": "Kies de entiteiten. Eerst kijkt en leert het alleen: er wordt niets geschakeld tot je **Verwarming regelen** aanzet.",
+        "data": {
+          "name": "Naam",
+          "room_sensor": "Kamertemperatuur",
+          "heat_source": "Warmtebron",
+          "outdoor": "Buitentemperatuur",
+          "schedule": "Schema",
+          "presence": "Aanwezigheid",
+          "windows": "Ramen en deuren",
+          "backup_sensor": "Reservesensor voor de temperatuur",
+          "limit_sensors": "Kamers die niet te warm mogen worden"
+        },
+        "data_description": {
+          "room_sensor": "De sensor die telt. Zet hem weg van de radiator en uit de zon.",
+          "heat_source": "Een schakelaar, een thermostaat, of een getal met een hoge en een lage stand. Daarachter moet iets zitten dat beschermt tegen oververhitting en vorst.",
+          "outdoor": "Een sensor of een weerentiteit. Zonder werken alleen de eenvoudige regels.",
+          "schedule": "Een schemahelper: comforttemperatuur binnen de blokken, spaartemperatuur erbuiten. Een blok kan een eigen temperatuur hebben in de extra gegevens, als `temperature: 21`.",
+          "presence": "Personen of sensoren. De afwezigheidstemperatuur geldt als ze allemaal weg zijn.",
+          "windows": "Zolang er een openstaat, stopt de verwarming.",
+          "backup_sensor": "Gebruikt zolang de kamersensor ontbreekt.",
+          "limit_sensors": "Voor een warmtebron die ook andere kamers verwarmt."
+        }
+      },
+      "values": {
+        "title": "Wat is aan, wat is uit?",
+        "description": "Verwarmen betekent de hoge waarde instellen, stoppen de lage. Kies voor een thermostaat een lage waarde die nog tegen vorst beschermt.",
+        "data": {
+          "on_value": "Stand voor aan",
+          "off_value": "Stand voor uit"
+        },
+        "data_description": {
+          "on_value": "Ruim boven elke doeltemperatuur, zodat de warmtebron blijft werken.",
+          "off_value": "Ruim onder elke doeltemperatuur. Bij een thermostaat is dit ook de vorstbeveiliging als Home Assistant uitvalt."
+        }
+      },
+      "reconfigure": {
+        "title": "Entiteiten wijzigen",
+        "description": "Wat geleerd is, blijft bewaard. Verwijder dit item en maak een nieuw als het om een andere kamer of warmtebron gaat.",
+        "data": {
+          "room_sensor": "Kamertemperatuur",
+          "heat_source": "Warmtebron",
+          "outdoor": "Buitentemperatuur",
+          "schedule": "Schema",
+          "presence": "Aanwezigheid",
+          "windows": "Ramen en deuren",
+          "backup_sensor": "Reservesensor voor de temperatuur",
+          "limit_sensors": "Kamers die niet te warm mogen worden"
+        },
+        "data_description": {
+          "room_sensor": "De sensor die telt. Zet hem weg van de radiator en uit de zon.",
+          "heat_source": "Een schakelaar, een thermostaat, of een getal met een hoge en een lage stand. Daarachter moet iets zitten dat beschermt tegen oververhitting en vorst.",
+          "outdoor": "Een sensor of een weerentiteit. Zonder werken alleen de eenvoudige regels.",
+          "schedule": "Een schemahelper: comforttemperatuur binnen de blokken, spaartemperatuur erbuiten. Een blok kan een eigen temperatuur hebben in de extra gegevens, als `temperature: 21`.",
+          "presence": "Personen of sensoren. De afwezigheidstemperatuur geldt als ze allemaal weg zijn.",
+          "windows": "Zolang er een openstaat, stopt de verwarming.",
+          "backup_sensor": "Gebruikt zolang de kamersensor ontbreekt.",
+          "limit_sensors": "Voor een warmtebron die ook andere kamers verwarmt."
+        }
+      }
+    },
+    "error": {
+      "own_entity": "Deze thermostaat is van Adaptive Heating zelf.",
+      "same_sensor": "Kies een andere sensor dan de kamersensor.",
+      "on_not_above_off": "De stand voor aan moet hoger zijn dan die voor uit."
+    },
+    "abort": {
+      "already_configured": "Een ander item van Adaptive Heating gebruikt deze warmtebron al.",
+      "reconfigure_successful": "De entiteiten zijn gewijzigd."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Temperaturen en grenzen",
+        "description": "Alle temperaturen zijn in °C.",
+        "data": {
+          "comfort": "Comforttemperatuur",
+          "eco": "Spaartemperatuur",
+          "away": "Temperatuur bij afwezigheid",
+          "tolerance": "Toegestaan onder het doel",
+          "overshoot": "Toegestaan boven het doel",
+          "max_preheat": "Langste voorverwarming"
+        },
+        "data_description": {
+          "comfort": "Binnen de blokken van het schema, of altijd als er geen schema is.",
+          "eco": "Buiten de blokken.",
+          "tolerance": "Kleiner betekent dat de warmtebron vaker start.",
+          "max_preheat": "Hoe lang voor een blok het mag beginnen."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Grenzen en tijden",
+            "data": {
+              "max_room": "Altijd uit vanaf",
+              "limit_temperature": "Te warm in een andere kamer",
+              "max_sensor_age": "Oudste bruikbare meting",
+              "away_delay": "Wachttijd voor afwezig",
+              "min_on": "Kortste stookbeurt",
+              "min_off": "Kortste pauze",
+              "max_burn": "Langste stookbeurt",
+              "keep_alive": "Herhaal het aan-commando elke",
+              "max_model_error": "Grootste modelfout"
+            },
+            "data_description": {
+              "max_room": "Kamertemperatuur waarbij de verwarming stopt, wat er ook gevraagd is.",
+              "max_sensor_age": "Een sensor die langer zwijgt, geldt als ontbrekend.",
+              "max_burn": "Daarna volgt een pauze van 30 minuten.",
+              "keep_alive": "Voor een toestel met een eigen uitschakeltimer. 0 betekent nooit.",
+              "max_model_error": "Het model stuurt alleen zolang zijn voorspellingen een uur vooruit minstens zo goed zijn."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "comfort_not_highest": "De comforttemperatuur moet de hoogste van de drie zijn.",
+      "max_room_too_low": "De kamergrens moet boven de comforttemperatuur liggen."
+    }
+  },
+  "entity": {
+    "climate": {
+      "thermostat": {
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "schedule": "Schema",
+              "manual": "Handmatig"
+            }
+          }
+        }
+      }
+    },
+    "switch": {
+      "control": {
+        "name": "Verwarming regelen"
+      },
+      "use_model": {
+        "name": "Model gebruiken"
+      }
+    },
+    "binary_sensor": {
+      "heat_demand": {
+        "name": "Warmtevraag"
+      },
+      "problem": {
+        "name": "Probleem"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "switched_off": "Uitgeschakeld",
+          "sensor_wait": "Wacht op de sensor",
+          "no_sensor": "Geen bruikbare sensor",
+          "sensor_stuck": "Sensor hangt vast",
+          "room_too_hot": "Kamer te warm",
+          "other_room_too_hot": "Andere kamer te warm",
+          "longest_burn": "Pauze na de langste stookbeurt",
+          "floor": "Erg koude kamer",
+          "window_open": "Raam open",
+          "sudden_drop": "Plotse daling",
+          "min_on": "Maakt de kortste stookbeurt af",
+          "min_off": "Maakt de kortste pauze af",
+          "too_cold": "Te koud",
+          "warm_enough": "Warm genoeg",
+          "preheating": "Voorverwarmen",
+          "planned_burn": "Geplande stookbeurt",
+          "planned_later": "Stookbeurt later gepland",
+          "not_needed": "Geen verwarming nodig"
+        }
+      },
+      "decided_by": {
+        "name": "Beslist door",
+        "state": {
+          "model": "Model",
+          "rules": "Regels",
+          "safety": "Beveiliging"
+        }
+      },
+      "next_burn": {
+        "name": "Volgende stookbeurt"
+      },
+      "model_error": {
+        "name": "Modelfout"
+      },
+      "warm_up_rate": {
+        "name": "Opwarmsnelheid"
+      },
+      "after_heat": {
+        "name": "Nawarmte"
+      }
+    }
+  },
+  "issues": {
+    "no_sensor": {
+      "title": "{name}: geen bruikbare kamertemperatuur",
+      "description": "De kamersensor en de reservesensor ontbreken of zwijgen te lang. De verwarming blijft uit tot er een terug is. Controleer hun batterij en verbinding."
+    },
+    "sensor_stuck": {
+      "title": "{name}: de kamersensor hangt vast",
+      "description": "De temperatuur veranderde niet tijdens een lange stookbeurt. De verwarming blijft uit tot ze verandert. Controleer de sensor, en of `{source}` echt warmte maakt."
+    },
+    "source_unavailable": {
+      "title": "{name}: de warmtebron is onbereikbaar",
+      "description": "`{source}` is niet te bereiken en verwarmt dus misschien nog. Controleer het toestel."
+    },
+    "source_not_following": {
+      "title": "{name}: de warmtebron volgt niet",
+      "description": "`{source}` neemt de commando's niet over en verwarmt dus misschien nog. Controleer het toestel, en of een andere automatisering het ook schakelt."
+    },
+    "schedule_unavailable": {
+      "title": "{name}: het schema is niet te lezen",
+      "description": "De laatst bekende week blijft gelden. Is die er niet, dan beslist de toestand van het schema. Controleer of de schemahelper nog bestaat."
+    },
+    "internal_error": {
+      "title": "{name}: interne fout",
+      "description": "De verwarming staat uit door een fout in Adaptive Heating. De details staan in het logboek. Meld het met het diagnosebestand."
+    }
+  }
+}

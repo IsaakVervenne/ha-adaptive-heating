@@ -6,8 +6,8 @@ the walls have two layers, clouds pass, people come and go, and the sensor is sl
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import math
+from dataclasses import dataclass, field
 
 import numpy as np
 

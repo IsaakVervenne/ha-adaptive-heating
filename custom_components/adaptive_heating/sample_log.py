@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 import math
+from collections.abc import Sequence
 
 import numpy as np
 
@@ -78,9 +78,7 @@ class SampleLog:
 
     def as_dict(self) -> dict:
         """Compact form for storage."""
-        columns = [
-            [None if math.isnan(row[c]) else round(row[c], 2) for row in self._rows] for c in range(3)
-        ]
+        columns = [[None if math.isnan(row[c]) else round(row[c], 2) for row in self._rows] for c in range(3)]
         flags = [i for i, row in enumerate(self._rows) if row[3]]
         return {"first": self.first, "room": columns[0], "outdoor": columns[1], "heat": columns[2], "disturbed": flags}
 

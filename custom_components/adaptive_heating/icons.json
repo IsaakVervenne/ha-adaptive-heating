@@ -1,0 +1,17 @@
+{
+  "entity": {
+    "binary_sensor": { "heat_demand": { "default": "mdi:fire-off", "state": { "on": "mdi:fire" } } },
+    "sensor": {
+      "after_heat": { "default": "mdi:radiator" },
+      "decided_by": { "default": "mdi:account-question" },
+      "model_error": { "default": "mdi:chart-bell-curve" },
+      "next_burn": { "default": "mdi:clock-start" },
+      "status": { "default": "mdi:message-text-outline" },
+      "warm_up_rate": { "default": "mdi:thermometer-chevron-up" }
+    },
+    "switch": {
+      "control": { "default": "mdi:eye-outline", "state": { "on": "mdi:radiator" } },
+      "use_model": { "default": "mdi:brain" }
+    }
+  }
+}

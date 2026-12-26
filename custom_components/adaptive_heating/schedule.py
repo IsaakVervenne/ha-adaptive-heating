@@ -18,7 +18,7 @@ def _block_temperature(block: Mapping[str, Any], comfort: float) -> float:
     """A block may carry its own temperature in its extra data: `temperature: 21`."""
     try:
         return float((block.get("data") or {}).get("temperature", comfort))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return comfort
 
 
@@ -42,7 +42,9 @@ def changes_from_week(
             blocks.append((begins, ends, _block_temperature(block, comfort)))
     blocks.sort(key=lambda block: block[0].timestamp())
 
-    changes: list[tuple[datetime, float]] = [(datetime.combine(now.date() - timedelta(days=1), time(0), now.tzinfo), eco)]
+    changes: list[tuple[datetime, float]] = [
+        (datetime.combine(now.date() - timedelta(days=1), time(0), now.tzinfo), eco)
+    ]
     for begins, ends, temperature in blocks:
         if changes[-1][0].timestamp() == begins.timestamp():
             changes.pop()  # the previous block ends where this one starts

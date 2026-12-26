@@ -51,6 +51,13 @@ class Engine:
         self.log.add(now, room, outdoor, heat, disturbed)
         self.learner.update(now, room, heat >= 0.5, disturbed or self.log.dropping())
 
+    def start_from_history(self, first: int, room: np.ndarray, outdoor: np.ndarray, heat: np.ndarray) -> None:
+        """Fill an empty log from columns on the grid, and let the rules learn from them."""
+        self.log.fill(first, room, outdoor, heat)
+        for index, (value, share) in enumerate(zip(room, heat, strict=True)):
+            known = not (np.isnan(value) or np.isnan(share))
+            self.learner.update((first + index) * model.STEP_SECONDS, float(value) if known else None, share >= 0.5)
+
     def series(self) -> model.Series:
         """Snapshot of the log. Take it on the event loop, use it in a worker thread."""
         return self.log.series(*self._place)
@@ -62,7 +69,13 @@ class Engine:
         return model.fit(series, self.params)
 
     def make_forecast(
-        self, series: model.Series, params: np.ndarray, now: float, targets: Targets, heating: bool, since_minutes: float
+        self,
+        series: model.Series,
+        params: np.ndarray,
+        now: float,
+        targets: Targets,
+        heating: bool,
+        since_minutes: float,
     ) -> Forecast:
         """Judge the model on the last hours and plan the next burn."""
         newest = len(series.time) - 1
@@ -106,7 +119,9 @@ class Engine:
             and [t for _, t in forecast.targets] == [t for _, t in inputs.targets]
         )
         return self.controller.decide(
-            replace(inputs, plan=forecast.plan if usable else None, charge=self.learner.charge), self.settings, self.learner.learned
+            replace(inputs, plan=forecast.plan if usable else None, charge=self.learner.charge),
+            self.settings,
+            self.learner.learned,
         )
 
     # Storage ------------------------------------------------------------------------------------------------------

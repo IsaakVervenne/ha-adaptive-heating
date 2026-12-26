@@ -1,0 +1,39 @@
+name: Something does not work
+description: A wrong decision, an error or a setup problem
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: For a wrong decision, include the time and what the Status sensor said.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: Adaptive Heating 0.1.0, Home Assistant 2026.10.4
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Heat source
+      placeholder: A smart plug, a relay on the boiler, a thermostat (make and model)
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >-
+        Settings > Devices & services > Adaptive Heating > three dots > Download diagnostics. It holds settings and
+        learned numbers, no names, places or temperature history. Home Assistant adds a list of your other custom
+        integrations to the file: remove it if you like.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Lines that mention adaptive_heating. Check them for private names first.
+      render: text
