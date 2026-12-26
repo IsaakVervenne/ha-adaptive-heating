@@ -94,6 +94,7 @@ class Problem(StrEnum):
     SENSOR_STUCK = "sensor_stuck"
     SOURCE_UNAVAILABLE = "source_unavailable"
     SOURCE_NOT_FOLLOWING = "source_not_following"
+    SETTING_OUT_OF_RANGE = "setting_out_of_range"
     LEFT_ON = "left_on"
     OTHER_ROOM_UNKNOWN = "other_room_unknown"
     SCHEDULE_UNAVAILABLE = "schedule_unavailable"
@@ -145,6 +146,7 @@ class AdaptiveHeating:
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
         self._saved_at = 0.0
         self._lock = asyncio.Lock()
+        self._loaded = False
         self._closed = False
         self._listeners: set[CALLBACK_TYPE] = set()
         self._removers: list[CALLBACK_TYPE] = []
@@ -190,6 +192,7 @@ class AdaptiveHeating:
                 )
         else:
             await self._load_history()
+        self._loaded = True
         ir.async_delete_issue(self.hass, DOMAIN, self._issue_id(Problem.LEFT_ON))
         config = self.entry.data
         watched = [config[CONF_HEAT_SOURCE], *config.get(CONF_WINDOWS, []), *config.get(CONF_PRESENCE, [])]
@@ -211,7 +214,8 @@ class AdaptiveHeating:
             remove()
         async with self._lock:
             self._closed = True
-            await self._store.async_save(self._as_dict())
+            if self._loaded:  # after a failed start, do not write over what could not be read
+                await self._store.async_save(self._as_dict())
             is_off = await self._off_for_good() if self.control or self._letting_go is not None else True
         for problem in list(self._issues):
             ir.async_delete_issue(self.hass, DOMAIN, self._issue_id(problem))
@@ -258,7 +262,8 @@ class AdaptiveHeating:
                 await self._send(False)
             elif control and not self.control:
                 self._letting_go = None
-                self._sent = None
+                if not self._off_failed:  # that one still has to succeed before heat is asked again
+                    self._sent = None
             self.control = control
             self._attempts = 0
         await self._changed_by_user()
@@ -300,8 +305,8 @@ class AdaptiveHeating:
             except Exception:
                 _LOGGER.exception("Run failed for %s, heat source goes off", self.entry.title)
                 self._set_problem(Problem.INTERNAL_ERROR, True, now)
-                if self.control or self._letting_go is not None:
-                    await self._send(False)
+                if (self.control or self._letting_go is not None) and not await self._send(False):
+                    self._set_problem(Problem.SOURCE_NOT_FOLLOWING, True, now)
             self._update_issues(now)
         for listener in list(self._listeners):
             listener()
@@ -341,8 +346,11 @@ class AdaptiveHeating:
                 other_room_too_hot=self._other_room_too_hot(now),
             )
         )
+        accepted = self.source.accepts_settings(source_state)
         if self.control:
-            await self._steer(decision.heat, source_state, now)
+            # Never on without a way back: off must be possible, and an off that failed comes first.
+            stuck = self._off_failed and not self.source.follows(source_state, False)
+            await self._steer(decision.heat and accepted and not stuck, source_state, now)
         elif self._letting_go is not None:
             await self._steer(False, source_state, now)
             if self.source.follows(source_state, False) and now >= self._letting_go:
@@ -355,6 +363,7 @@ class AdaptiveHeating:
         self._set_problem(Problem.SENSOR_STUCK, decision.reason is Reason.SENSOR_STUCK, now)
         self._set_problem(Problem.SOURCE_UNAVAILABLE, _missing(source_state), now)
         self._set_problem(Problem.SOURCE_NOT_FOLLOWING, self._attempts > _MAX_ATTEMPTS, now)
+        self._set_problem(Problem.SETTING_OUT_OF_RANGE, not accepted, now)
         if now - self._saved_at >= _SAVE_EVERY:
             self._saved_at = now
             self._store.async_delay_save(self._as_dict, 1)
@@ -560,6 +569,11 @@ class AdaptiveHeating:
         self._attempts = self._attempts + 1 if self._sent == heat else 1
         await self._send(heat)
 
+    @property
+    def _off_failed(self) -> bool:
+        """The last command was off, and it was not accepted."""
+        return self._sent is False and self._send_failed
+
     async def _send(self, heat: bool, within: float = _SEND_TIMEOUT) -> bool:
         """Give the command. False when it was not accepted; the next run tries again."""
         now = dt_util.utcnow().timestamp()
@@ -569,9 +583,10 @@ class AdaptiveHeating:
         try:
             async with asyncio.timeout(within):
                 await self.source.async_set(heat)
-        except (HomeAssistantError, TimeoutError, vol.Invalid) as err:
+        except Exception as err:  # the integration of the device can raise anything, for example an OSError
             if not self._send_failed:
-                _LOGGER.warning("%s did not accept a command: %s", self.source.entity_id, err or type(err).__name__)
+                reason = str(err) if isinstance(err, HomeAssistantError) else repr(err)
+                _LOGGER.warning("%s did not accept a command: %s", self.source.entity_id, reason)
             self._send_failed = True
         else:
             self._send_failed = False

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from typing import Any
 
@@ -11,10 +12,11 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from homeassistant.util.dt import utcnow
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.adaptive_heating import coordinator
@@ -96,6 +98,56 @@ def fake_boiler(
     for service in ("turn_on", "turn_off"):
         hass.services.async_register("switch", service, handle)
     return calls
+
+
+def fail_with(hass: HomeAssistant, error: BaseException, *services: str) -> list[ServiceCall]:
+    """Let the services of a switch raise this."""
+    calls: list[ServiceCall] = []
+
+    async def fail(service_call: ServiceCall) -> None:
+        calls.append(service_call)
+        raise error
+
+    for service in services:
+        hass.services.async_register("switch", service, fail)
+    return calls
+
+
+async def set_up_burning(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> MockConfigEntry:
+    """The switch is on because the room is cold."""
+    entry = await set_up(hass, control=False, heat_source="switch.fake")
+    fake_boiler(hass)
+    await pass_time(hass, freezer, 11, room=17.0)
+    await entry.runtime_data.async_set_control(True)
+    await pass_time(hass, freezer, 11, room=17.0)
+    assert state(hass, "switch.fake") == "on"
+    return entry
+
+
+def fake_thermostat(hass: HomeAssistant, now: str = "heat", **attributes: Any) -> list[tuple[str, Any]]:
+    """`climate.wall`, which refuses a temperature outside its range like Home Assistant does."""
+    calls: list[tuple[str, Any]] = []
+
+    async def set_temperature(service_call: ServiceCall) -> None:
+        value = service_call.data["temperature"]
+        calls.append(("set_temperature", value))
+        wall = hass.states.get("climate.wall")
+        if not wall.attributes["min_temp"] <= value <= wall.attributes["max_temp"]:
+            raise ServiceValidationError("out of range")
+        hass.states.async_set("climate.wall", wall.state, {**wall.attributes, "temperature": value})
+
+    async def set_hvac_mode(service_call: ServiceCall) -> None:
+        calls.append(("set_hvac_mode", service_call.data["hvac_mode"]))
+        wall = hass.states.get("climate.wall")
+        hass.states.async_set("climate.wall", service_call.data["hvac_mode"], wall.attributes)
+
+    hass.services.async_register("climate", "set_temperature", set_temperature)
+    hass.services.async_register("climate", "set_hvac_mode", set_hvac_mode)
+    hass.states.async_set("climate.wall", now, {"min_temp": 7, "max_temp": 35, "temperature": 7} | attributes)
+    return calls
+
+
+WALL = {"heat_source": "climate.wall", "on_value": 28.0}
 
 
 # Observing and switching ------------------------------------------------------------------------------------------
@@ -238,17 +290,13 @@ async def test_heat_source_ignores_commands(hass: HomeAssistant, freezer: Frozen
     assert Problem.SOURCE_NOT_FOLLOWING in heating.problems
 
 
-async def test_heat_source_raises_errors(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+@pytest.mark.parametrize("error", [HomeAssistantError("no connection"), OSError("no connection")], ids=repr)
+async def test_heat_source_raises_errors(hass: HomeAssistant, freezer: FrozenDateTimeFactory, error: Exception) -> None:
     """The loop goes on."""
     entry = await set_up(hass, control=False, heat_source="switch.fake")
     heating: AdaptiveHeating = entry.runtime_data
     hass.states.async_set("switch.fake", "off")
-
-    async def fail(_: ServiceCall) -> None:
-        raise HomeAssistantError("no connection")
-
-    hass.services.async_register("switch", "turn_on", fail)
-    hass.services.async_register("switch", "turn_off", fail)
+    fail_with(hass, error, "turn_on", "turn_off")
     await heating.async_set_control(True)
     await pass_time(hass, freezer, 20, room=17.0)
     assert heating.status.decision.heat
@@ -351,21 +399,19 @@ async def test_letting_go_of_a_device_that_reports_late(
     assert len(calls) == given
 
 
-async def test_off_is_repeated_when_letting_go_fails(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+@pytest.mark.parametrize("error", [HomeAssistantError("no connection"), OSError("no connection")], ids=repr)
+async def test_off_is_repeated_when_letting_go_fails(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, error: Exception
+) -> None:
     entry = await set_up(hass, control=False, heat_source="switch.fake")
     heating: AdaptiveHeating = entry.runtime_data
     fake_boiler(hass)
     await pass_time(hass, freezer, 11, room=17.0)
     await heating.async_set_control(True)
     assert state(hass, "switch.fake") == "on"
-    tries = []
-
-    async def fail(call: ServiceCall) -> None:
-        tries.append(call)
-        raise HomeAssistantError("no connection")
-
-    hass.services.async_register("switch", "turn_off", fail)
+    tries = fail_with(hass, error, "turn_off")
     await heating.async_set_control(False)
+    assert not heating.control
     await pass_time(hass, freezer, 6, room=17.0)
     assert len(tries) >= 5
     assert Problem.SOURCE_NOT_FOLLOWING in heating.problems
@@ -388,6 +434,210 @@ async def test_unloading_while_the_device_refuses_leaves_a_warning(
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue)
     assert await hass.config_entries.async_setup(entry.entry_id)
     assert not ir.async_get(hass).async_get_issue(DOMAIN, issue)
+
+
+@pytest.mark.parametrize("error", [HomeAssistantError("no connection"), OSError("no connection")], ids=repr)
+async def test_unloading_while_off_raises(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, error: Exception
+) -> None:
+    entry = await set_up_burning(hass, freezer)
+    tries = fail_with(hass, error, "turn_off")
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert entry.state is ConfigEntryState.NOT_LOADED
+    assert len(tries) == 3
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"left_on_{entry.entry_id}")
+
+
+@pytest.mark.parametrize("error", [HomeAssistantError("no connection"), OSError("no connection")], ids=repr)
+async def test_off_raises_in_a_hot_room(hass: HomeAssistant, freezer: FrozenDateTimeFactory, error: Exception) -> None:
+    """The status stays true, it is reported, and no command for on follows until the switch has been off."""
+    entry = await set_up_burning(hass, freezer)
+    tries = fail_with(hass, error, "turn_off")
+    await pass_time(hass, freezer, 25, room=26.0)
+    assert len(tries) >= 20
+    assert state(hass, STATUS) == "room_too_hot"
+    assert state(hass, "binary_sensor.my_room_problem") == "on"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"source_not_following_{entry.entry_id}")
+    ons = fail_with(hass, error, "turn_on")
+    given = len(tries)
+    await pass_time(hass, freezer, 15, room=17.0)
+    assert entry.runtime_data.status.decision.heat
+    assert len(tries) > given
+    assert not ons
+    fake_boiler(hass, now="on")
+    await pass_time(hass, freezer, 1, room=17.0)
+    assert state(hass, "switch.fake") == "off"
+    await pass_time(hass, freezer, 15, room=17.0)
+    assert state(hass, "switch.fake") == "on"
+
+
+async def test_internal_error_while_off_raises_is_reported(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await set_up_burning(hass, freezer)
+    fail_with(hass, OSError("no connection"), "turn_off")
+    monkeypatch.setattr(entry.runtime_data.engine, "decide", lambda *_: 1 / 0)
+    await pass_time(hass, freezer, 1, room=17.0)
+    assert set(entry.runtime_data.problems) == {Problem.INTERNAL_ERROR, Problem.SOURCE_NOT_FOLLOWING}
+
+
+async def test_starting_while_off_raises(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The entry loads, so that the loop can go on trying and the problem is visible."""
+    entry = await set_up_burning(hass, freezer)
+    await hass.config_entries.async_unload(entry.entry_id)
+    hass.states.async_set("switch.fake", "on")
+    set_room(hass, 26.0)
+    tries = fail_with(hass, OSError("no connection"), "turn_off")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await pass_time(hass, freezer, 5, room=26.0)
+    assert len(tries) >= 5
+    assert Problem.SOURCE_NOT_FOLLOWING in entry.runtime_data.problems
+
+
+@pytest.mark.parametrize("error", [RuntimeError, asyncio.CancelledError])
+async def test_a_failed_start_leaves_no_loop_and_no_heat(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch, error: type[BaseException]
+) -> None:
+    entry = await set_up_burning(hass, freezer)
+    await hass.config_entries.async_unload(entry.entry_id)
+    calls = fake_boiler(hass, now="on")
+
+    async def broken(_: AdaptiveHeating) -> None:
+        raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AdaptiveHeating, "async_run", broken)
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert state(hass, "switch.fake") == "off"
+    given = len(calls)
+    await pass_time(hass, freezer, 15, room=17.0)
+    assert len(calls) == given
+
+
+async def test_a_start_that_cannot_read_the_storage_keeps_it(
+    hass: HomeAssistant, hass_storage: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await set_up(hass)
+    await hass.config_entries.async_unload(entry.entry_id)
+
+    async def broken(_: Any) -> None:
+        raise OSError("disk")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(coordinator.Store, "async_load", broken)
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert hass_storage[f"{DOMAIN}.{entry.entry_id}"]["data"]["control"] is True
+
+
+async def test_cancelling_is_not_a_refused_command(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    entry = await set_up_burning(hass, freezer)
+    fail_with(hass, asyncio.CancelledError(), "turn_off")
+    with pytest.raises(asyncio.CancelledError):
+        await entry.runtime_data.async_set_control(False)
+    fake_boiler(hass, now="on")
+
+
+# Settings that the heat source refuses ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("fahrenheit", [False, True])
+@pytest.mark.parametrize(("off", "possible"), [(5.0, False), (7.0, True)])
+async def test_real_thermostat_with_a_minimum(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, off: float, possible: bool, fahrenheit: bool
+) -> None:
+    """An existing entry can have 5 as its setting for off, while the thermostat starts at 7 and stands at on."""
+    if fahrenheit:
+        hass.config.units = US_CUSTOMARY_SYSTEM
+    high = 82 if fahrenheit else 28
+    assert await async_setup_component(hass, "homeassistant", {})
+    cold = 62 if fahrenheit else 17  # this thermostat takes the number of its sensor as it is
+    set_room(hass, cold, "sensor.wall")
+    wall = {"platform": "generic_thermostat", "name": "Wall", "heater": "input_boolean.other"}
+    wall |= {"target_sensor": "sensor.wall", "initial_hvac_mode": "heat", "target_temp": high}
+    assert await async_setup_component(hass, "climate", {"climate": wall})
+    await hass.async_block_till_done()
+    set_room(hass, cold - 1, "sensor.wall")
+    await hass.async_block_till_done()
+    assert state(hass, "input_boolean.other") == "on"
+
+    entry = await set_up(hass, **WALL, off_value=off)
+    await pass_time(hass, freezer, 20, room=17.0)
+    heating: AdaptiveHeating = entry.runtime_data
+    assert heating.status.decision.heat
+    assert state(hass, "input_boolean.other") == ("on" if possible else "off")
+    assert hass.states.get("climate.wall").attributes["temperature"] == (high if possible else 45 if fahrenheit else 7)
+    assert set(heating.problems) == (set() if possible else {Problem.SETTING_OUT_OF_RANGE})
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"setting_out_of_range_{entry.entry_id}")
+    assert (issue is None) == possible
+
+    await pass_time(hass, freezer, 5, room=26.0)
+    assert state(hass, "input_boolean.other") == "off"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert not ir.async_get(hass).async_get_issue(DOMAIN, f"left_on_{entry.entry_id}")
+
+
+async def test_number_with_a_minimum(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    knob = {"knob": {"min": 7, "max": 30, "initial": 28}}
+    assert await async_setup_component(hass, "input_number", {"input_number": knob})
+    entry = await set_up(hass, heat_source="input_number.knob", on_value=28.0, off_value=5.0)
+    await pass_time(hass, freezer, 15, room=17.0)
+    assert float(state(hass, "input_number.knob")) == 7
+    assert set(entry.runtime_data.problems) == {Problem.SETTING_OUT_OF_RANGE}
+
+
+async def test_the_range_changes_during_a_burn(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    entry = await set_up(hass, control=False, **WALL, off_value=8.0)
+    fake_thermostat(hass)
+    await entry.runtime_data.async_set_control(True)
+    await pass_time(hass, freezer, 11, room=17.0)
+    wall = hass.states.get("climate.wall")
+    assert wall.attributes["temperature"] == 28
+    calls = fake_thermostat(hass, **{**wall.attributes, "min_temp": 10})
+    await pass_time(hass, freezer, 15, room=17.0)
+    assert calls == [("set_temperature", 10)]
+    assert set(entry.runtime_data.problems) == {Problem.SETTING_OUT_OF_RANGE}
+    fake_thermostat(hass, temperature=10)
+    await pass_time(hass, freezer, 15, room=17.0)
+    assert hass.states.get("climate.wall").attributes["temperature"] == 28
+    assert not entry.runtime_data.problems
+
+
+async def test_a_thermostat_that_was_unavailable_is_checked_when_it_returns(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    hass.states.async_set("climate.wall", "unavailable")
+    entry = await set_up(hass, control=False, **WALL, off_value=5.0)
+    await entry.runtime_data.async_set_control(True)
+    assert Problem.SETTING_OUT_OF_RANGE not in entry.runtime_data.problems
+    calls = fake_thermostat(hass, temperature=28)
+    await pass_time(hass, freezer, 15, room=17.0)
+    assert calls == [("set_temperature", 7)]
+    assert Problem.SETTING_OUT_OF_RANGE in entry.runtime_data.problems
+
+
+@pytest.mark.parametrize("modes", [["heat", "off"], ["heat"]])
+async def test_off_is_refused_for_an_unknown_reason(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, modes: list[str]
+) -> None:
+    """The shown range allows it. The mode off is the way out; without one it is repeated, and never turned on again."""
+    entry = await set_up(hass, control=False, **WALL, off_value=8.0)
+    fake_thermostat(hass, hvac_modes=modes)
+    await entry.runtime_data.async_set_control(True)
+    await pass_time(hass, freezer, 11, room=17.0)
+    calls = []
+
+    async def refuse(service_call: ServiceCall) -> None:
+        calls.append(service_call.data["temperature"])
+        raise ServiceValidationError("not now")
+
+    hass.services.async_register("climate", "set_temperature", refuse)
+    await pass_time(hass, freezer, 11, room=26.0)
+    assert state(hass, "climate.wall") == ("off" if "off" in modes else "heat")
+    assert (Problem.SOURCE_NOT_FOLLOWING in entry.runtime_data.problems) == ("off" not in modes)
+    if "off" not in modes:
+        await pass_time(hass, freezer, 11, room=17.0)
+    assert set(calls) == {8}
 
 
 # Settings between on and off, and clocks that jump --------------------------------------------------------------------

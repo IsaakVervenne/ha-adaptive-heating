@@ -6,7 +6,7 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlowWithReload
-from homeassistant.const import CONF_NAME
+from homeassistant.const import CONF_NAME, UnitOfTemperature
 from homeassistant.core import HomeAssistant, callback, split_entity_id
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import entity_registry as er
@@ -18,6 +18,7 @@ from homeassistant.helpers.selector import (
     NumberSelectorMode,
     TextSelector,
 )
+from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .const import (
     CONF_AWAY,
@@ -52,6 +53,7 @@ from .const import (
     SWITCH_DOMAINS,
     VALUE_DOMAINS,
 )
+from .heat_source import HeatSource
 
 _ADVANCED = "advanced"
 
@@ -130,6 +132,19 @@ def _values_schema(heat_source: str) -> vol.Schema:
     return vol.Schema({vol.Required(CONF_ON_VALUE): field, vol.Required(CONF_OFF_VALUE): field})
 
 
+def _refused_range(hass: HomeAssistant, heat_source: str, values: dict[str, float]) -> dict[str, str] | None:
+    """The range of the heat source when a value is outside it. None when all is well or the range is unknown."""
+    source = HeatSource(hass, heat_source, values[CONF_ON_VALUE], values[CONF_OFF_VALUE])
+    state = hass.states.get(heat_source)
+    if source.accepts_settings(state):
+        return None
+    limits = source.limits(state)
+    if source.domain == "climate":
+        unit = hass.config.units.temperature_unit
+        limits = [TemperatureConverter.convert(value, unit, UnitOfTemperature.CELSIUS) for value in limits]
+    return {name: f"{value:.4g}" for name, value in zip(("lowest", "highest"), limits, strict=True)}
+
+
 class AdaptiveHeatingConfigFlow(ConfigFlow, domain=DOMAIN):
     """Pick the entities."""
 
@@ -178,11 +193,15 @@ class AdaptiveHeatingConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_values(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Tell what on and off mean for a thermostat or a number."""
         errors: dict[str, str] = {}
+        refused: dict[str, str] | None = None
         if user_input is not None:
-            if user_input[CONF_ON_VALUE] > user_input[CONF_OFF_VALUE]:
+            if user_input[CONF_ON_VALUE] <= user_input[CONF_OFF_VALUE]:
+                errors["base"] = "on_not_above_off"
+            elif refused := _refused_range(self.hass, self._data[CONF_HEAT_SOURCE], user_input):
+                errors["base"] = "outside_range"
+            else:
                 self._data |= user_input
                 return self._finish()
-            errors["base"] = "on_not_above_off"
         current = dict(self._get_reconfigure_entry().data) if self.source == "reconfigure" else {}
         return self.async_show_form(
             step_id="values",
@@ -190,6 +209,7 @@ class AdaptiveHeatingConfigFlow(ConfigFlow, domain=DOMAIN):
                 _values_schema(self._data[CONF_HEAT_SOURCE]), user_input or current
             ),
             errors=errors,
+            description_placeholders=refused,
         )
 
     @callback

@@ -66,7 +66,8 @@
     "error": {
       "own_entity": "This thermostat belongs to Adaptive Heating itself.",
       "same_sensor": "Pick another sensor than the room sensor.",
-      "on_not_above_off": "The setting for on must be higher than the one for off."
+      "on_not_above_off": "The setting for on must be higher than the one for off.",
+      "outside_range": "The heat source only accepts settings from {lowest} to {highest}. It would refuse to turn off, or to turn on."
     },
     "abort": {
       "already_configured": "This heat source is already used by another Adaptive Heating entry.",
@@ -213,6 +214,10 @@
     "source_not_following": {
       "title": "{name}: the heat source does not follow",
       "description": "`{source}` does not take over the commands, so it may still be heating. Check the device, and whether another automation switches it too."
+    },
+    "setting_out_of_range": {
+      "title": "{name}: the heat source does not accept a setting",
+      "description": "The setting for on or for off lies outside the range of `{source}`. Adaptive Heating might then be unable to turn it off again, so it does not turn it on. Select **Reconfigure** in the menu of this entry and choose settings within its range."
     },
     "schedule_unavailable": {
       "title": "{name}: the schedule cannot be read",
