@@ -9,6 +9,6 @@
   "integration_type": "device",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/IsaakVervenne/ha-adaptive-heating/issues",
-  "requirements": [],
+  "requirements": ["numpy>=2.0"],
   "version": "0.1.0"
 }
