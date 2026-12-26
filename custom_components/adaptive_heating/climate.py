@@ -29,7 +29,7 @@ class Thermostat(AdaptiveHeatingEntity, ClimateEntity):
     """Shows and changes what is wanted."""
 
     _attr_name = None
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]  # noqa: RUF012
     _attr_preset_modes = [PRESET_SCHEDULE, PRESET_MANUAL]  # noqa: RUF012
     _attr_min_temp = MIN_TARGET
@@ -46,12 +46,12 @@ class Thermostat(AdaptiveHeatingEntity, ClimateEntity):
         super().__init__(heating, "thermostat")
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """The room, or None when no sensor can be trusted."""
         return self.heating.status.room if self.heating.status else None
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """The target in force now."""
         return self.heating.status.targets[0][1] if self.heating.status else None
 
@@ -84,7 +84,7 @@ class Thermostat(AdaptiveHeatingEntity, ClimateEntity):
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         """Back to the schedule, or hold what is wanted now."""
-        await self.heating.async_set_manual(self.target_temperature if preset_mode == PRESET_MANUAL else None)
+        await self.heating.async_set_manual(self.native_target_temperature if preset_mode == PRESET_MANUAL else None)
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Allow heating or not."""
@@ -97,3 +97,9 @@ class Thermostat(AdaptiveHeatingEntity, ClimateEntity):
     async def async_turn_off(self) -> None:
         """No heating, also not when it freezes."""
         await self.heating.async_set_enabled(False)
+
+
+if not hasattr(ClimateEntity, "native_current_temperature"):  # Home Assistant 2026.10
+    Thermostat._attr_temperature_unit = UnitOfTemperature.CELSIUS
+    Thermostat.current_temperature = Thermostat.native_current_temperature
+    Thermostat.target_temperature = Thermostat.native_target_temperature

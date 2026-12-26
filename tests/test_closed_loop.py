@@ -91,6 +91,14 @@ def test_sensor_that_gets_stuck_cold(use_model: bool) -> None:
     assert max(result.room[i] for i in result.between(5.25, 7)) < 26
 
 
+def test_model_steers_again_soon_after_a_short_outage() -> None:
+    engine, house = learned()
+    for _ in range(20):
+        house.step(False)
+    result = run(engine, house, 0.25)
+    assert Source.MODEL in result.source[:4]
+
+
 def test_window_left_open() -> None:
     """The drop pauses the heating, and the model is not taught that the room leaks."""
     engine, house = learned()

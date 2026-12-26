@@ -10,6 +10,7 @@ import numpy as np
 from .model import STEP_SECONDS, Series, sun_height
 
 KEEP = 14 * 24 * 3600 // STEP_SECONDS
+_BRIDGE = 6  # steps: a restart or a sensor that drops out shortly must not stop the model for hours
 _OUTDOOR_HOLD = 36  # steps an old outdoor temperature may stand in for a missing one
 
 
@@ -59,12 +60,14 @@ class SampleLog:
         """The log as arrays for the model."""
         rows = np.array(self._rows, float).reshape(-1, 4)
         time = (self.first or 0) * float(STEP_SECONDS) + np.arange(len(rows)) * STEP_SECONDS
+        room, bridged = _bridge(rows[:, 0], _BRIDGE)
+        share, _ = _bridge(rows[:, 2], _BRIDGE)
         return Series(
             time=time,
-            room=rows[:, 0],
+            room=room,
             outdoor=_hold(rows[:, 1], _OUTDOOR_HOLD),
-            heat=np.r_[rows[1:, 2], rows[-1:, 2]],  # the model wants the heat after each moment, not before it
-            disturbed=rows[:, 3].astype(bool),
+            heat=np.r_[share[1:], share[-1:]],  # the model wants the heat after each moment, not before it
+            disturbed=rows[:, 3].astype(bool) | bridged,  # not measured: nothing to learn from
             sun=sun_height(time, latitude, longitude),
         )
 
@@ -104,3 +107,17 @@ def _hold(values: np.ndarray, limit: int) -> np.ndarray:
     last = np.maximum.accumulate(known) if len(values) else known
     usable = (last >= 0) & (index - last <= limit)
     return np.where(usable, values[np.clip(last, 0, None)], np.nan)
+
+
+def _bridge(values: np.ndarray, limit: int) -> tuple[np.ndarray, np.ndarray]:
+    """Draw a straight line over gaps of at most `limit` steps. Also returns which steps were filled."""
+    missing = np.isnan(values)
+    known = np.flatnonzero(~missing)
+    if len(known) < 2:
+        return values, np.zeros(len(values), bool)
+    index = np.arange(len(values))
+    after = np.searchsorted(known, index)
+    inside = missing & (after > 0) & (after < len(known))
+    gap = known[np.clip(after, 0, len(known) - 1)] - known[np.clip(after - 1, 0, None)] - 1
+    fill = inside & (gap <= limit)
+    return np.where(fill, np.interp(index, known, values[known]), values), fill

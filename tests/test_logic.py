@@ -176,16 +176,26 @@ def test_log_keeps_gaps_and_forgets_old_rows() -> None:
     log.add(0, 18, 5, 0, False)
     log.add(100, 99, 5, 0, False)  # same five minutes
     log.add(900, 18.5, None, 2, True)
-    series = log.series(52, 5)
     assert len(log) == 4
-    assert np.isnan(series.room[1:3]).all()
-    assert series.outdoor[3] == 5  # held
-    assert series.disturbed.tolist() == [False, False, False, True]
+    assert log.series(52, 5).outdoor[3] == 5  # held
     for i in range(KEEP + 50):
         log.add(1200 + i * STEP, 18, 5, 0, False)
     assert len(log) == KEEP
     log.add(1e9, 18, 5, 0, False)
     assert len(log) == 1
+
+
+def test_short_gaps_are_bridged_and_long_ones_are_not() -> None:
+    """A restart may not stop the model for hours, but nothing is learned from invented rows."""
+    log = SampleLog()
+    for step, room in ((0, 18.0), (3, 19.5), (12, 20.0)):
+        log.add(step * STEP, room, 5, 0, False)
+    log.add(13 * STEP, None, 5, 0, False)
+    series = log.series(52, 5)
+    assert series.room[:4].tolist() == pytest.approx([18, 18.5, 19, 19.5])
+    assert series.disturbed[:4].tolist() == [False, True, True, False]
+    assert np.isnan(series.room[4:12]).all()
+    assert np.isnan(series.room[13])  # now missing stays missing
 
 
 def test_log_survives_storage() -> None:
