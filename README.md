@@ -55,7 +55,7 @@ Home Assistant.
    25 are ignored.
 2. Add **Adaptive Heating** under **Settings > Devices & services**. Pick the room sensor, the heat source, the schedule
    and an outdoor sensor or weather entity. For a thermostat or a number, also tell what "on" and "off" mean, for
-   example 28 °C and 8 °C.
+   example 28 °C and 8 °C. Both must lie within the range that the entity accepts. Many thermostats start at 7 °C.
 3. Set your temperatures with the gear icon of the integration. The defaults are 20 °C comfort, 17 °C economy and 15 °C
    away.
 4. Watch the **Heat demand** and **Status** entities for a few days. Nothing is switched yet, and your present control
@@ -110,8 +110,15 @@ The integration treats "off" as the safe state. It turns the heat source off in 
 
 If the heat source does not follow a command, the command is repeated every minute and reported as a problem. This goes on
 after you turn off **Control heating**, until the source reports that it is off. When the integration is unloaded it tries
-three times and leaves a warning under repairs if the source still seems on. When a device returns after an outage, it is
-corrected immediately. A missing sensor in another room is reported, but does not stop the heating.
+three times and leaves a warning under repairs if the source still seems on. The same happens when its start fails. After
+a command for off that failed, it does not ask for heat again until the source is off. When a device returns after an
+outage, it is corrected immediately. A missing sensor in another room is reported, but does not stop the heating.
+
+A thermostat or number refuses a setting outside its own range. The setup dialog does not accept such a setting. The range
+is also checked before every command for on, because it can change or be unknown during setup. If the setting for on or off
+is not possible, heating is not turned on, the source gets the nearest setting it accepts for off, and **Problem** reports
+it. Choose other settings with **Reconfigure**. If a thermostat refuses the setting for off for another reason, its mode is
+set to off when it has one. It then gives no frost protection until the next burn.
 
 Some risks remain that software in Home Assistant cannot cover:
 
@@ -161,7 +168,8 @@ They say nothing about other integrations or about energy savings in a real hous
 - A sensor that reports in coarse steps, such as 0.5 °C, can look stuck when the room warms up very slowly. Heating then
   stops until the value changes.
 - It does not know the weather forecast. The outdoor temperature is assumed to stay the same for the next hours.
-- Settings are in °C. Sensors in °F are converted.
+- Settings are in °C. Sensors in °F are converted. A thermostat in °F gets whole degrees: on is rounded down, off is
+  rounded up.
 - The automated tests run on Home Assistant 2026.10.4. Setup, options, a restart, the start of a burn and a failing
   sensor were also tried in a test installation of 2026.12.3 with a simulated room.
 

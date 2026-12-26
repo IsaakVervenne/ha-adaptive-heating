@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.adaptive_heating import controller, coordinator
@@ -52,6 +53,56 @@ async def test_thermostat_needs_its_settings(hass: HomeAssistant) -> None:
         "on_value": 25,
         "off_value": 8,
     }
+
+
+@pytest.mark.parametrize(
+    ("heat_source", "limits", "fahrenheit", "wrong", "right", "shown"),
+    [
+        ("climate.wall", {"min_temp": 7, "max_temp": 30}, False, (28, 5), (28, 7), ("7", "30")),
+        ("climate.wall", {"min_temp": 7, "max_temp": 30}, False, (31, 7), (30, 7), ("7", "30")),
+        ("climate.wall", {"min_temp": 45, "max_temp": 95}, True, (28, 6), (35, 7), ("7.222", "35")),
+        ("input_number.knob", {"min": 7, "max": 30}, False, (28, 5), (28, 7), ("7", "30")),
+    ],
+)
+async def test_settings_must_be_accepted_by_the_heat_source(
+    hass: HomeAssistant,
+    heat_source: str,
+    limits: dict[str, float],
+    fahrenheit: bool,
+    wrong: tuple[float, float],
+    right: tuple[float, float],
+    shown: tuple[str, str],
+) -> None:
+    if fahrenheit:
+        hass.config.units = US_CUSTOMARY_SYSTEM
+    hass.states.async_set(heat_source, "20", limits)
+    form = await start(hass)
+    data = {"name": "Study", "room_sensor": "sensor.room", "heat_source": heat_source}
+    await hass.config_entries.flow.async_configure(form["flow_id"], data)
+    refused = await hass.config_entries.flow.async_configure(
+        form["flow_id"], dict(zip(("on_value", "off_value"), wrong, strict=True))
+    )
+    assert refused["errors"] == {"base": "outside_range"}
+    assert refused["description_placeholders"] == dict(zip(("lowest", "highest"), shown, strict=True))
+    result = await hass.config_entries.flow.async_configure(
+        form["flow_id"], dict(zip(("on_value", "off_value"), right, strict=True))
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_reconfigure_repairs_a_setting_out_of_range(hass: HomeAssistant) -> None:
+    hass.states.async_set("climate.wall", "heat", {"min_temp": 7, "max_temp": 35, "temperature": 7})
+    entities = {"room_sensor": "sensor.room", "heat_source": "climate.wall"}
+    entry = MockConfigEntry(domain=DOMAIN, data={**entities, "on_value": 28, "off_value": 5})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert coordinator.Problem.SETTING_OUT_OF_RANGE in entry.runtime_data.problems
+    form = await entry.start_reconfigure_flow(hass)
+    await hass.config_entries.flow.async_configure(form["flow_id"], entities)
+    result = await hass.config_entries.flow.async_configure(form["flow_id"], {"on_value": 28, "off_value": 8})
+    await hass.async_block_till_done()
+    assert result["reason"] == "reconfigure_successful"
+    assert not entry.runtime_data.problems
 
 
 async def test_one_controller_per_heat_source(hass: HomeAssistant) -> None:

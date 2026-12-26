@@ -12,8 +12,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: AdaptiveHeatingEntry) ->
     """Start the loop, then the entities."""
     heating = AdaptiveHeating(hass, entry)
     entry.runtime_data = heating
-    await heating.async_start()
     try:
+        await heating.async_start()
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except BaseException:
         await heating.async_stop()  # never leave a loop running that nobody can see

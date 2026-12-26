@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import logging
+import math
+
+import voluptuous as vol
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
 from homeassistant.core import Context, HomeAssistant, State, split_entity_id
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .const import VALUE_DOMAINS
+
+_LOGGER = logging.getLogger(__name__)
 
 _MARGIN = 0.05  # share of the distance between on and off that a device may round or clamp
 
@@ -27,9 +34,32 @@ class HeatSource:
             on_value, off_value = (
                 TemperatureConverter.convert(value, UnitOfTemperature.CELSIUS, unit) for value in (on_value, off_value)
             )
+            if unit == UnitOfTemperature.FAHRENHEIT:  # limits are shown in whole degrees, so stay on the inner side
+                on_whole, off_whole = math.floor(round(on_value, 6)), math.ceil(round(off_value, 6))
+                if on_whole > off_whole:
+                    on_value, off_value = on_whole, off_whole
         self._on_value = on_value
         self._off_value = off_value
         self._margin = _MARGIN * (on_value - off_value) if self.domain in VALUE_DOMAINS else 0
+
+    def limits(self, state: State | None) -> tuple[float, float]:
+        """The lowest and highest setting that the entity accepts now, infinite where it does not tell."""
+        names = ("min_temp", "max_temp") if self.domain == "climate" else ("min", "max")
+        low, high = (None if state is None else state.attributes.get(name) for name in names)
+        return low if isinstance(low, int | float) else -math.inf, high if isinstance(high, int | float) else math.inf
+
+    def accepts_settings(self, state: State | None) -> bool:
+        """False when it is known that Home Assistant will refuse the setting for on or for off."""
+        if self.domain not in VALUE_DOMAINS:
+            return True
+        low, high = self.limits(state)
+        return low <= self._off_value < self._on_value <= high
+
+    def _off_for(self, state: State | None) -> float:
+        """The setting for off, or the nearest one that is accepted if that is still clearly lower than on."""
+        low, high = self.limits(state)
+        nearest = min(max(self._off_value, low), high)
+        return nearest if nearest < self._on_value - 2 * self._margin else self._off_value
 
     def is_set(self, state: State | None) -> bool | None:
         """Whether it is told to heat, or may be. None when that cannot be known."""
@@ -47,7 +77,7 @@ class HeatSource:
             value = float(value)
         except TypeError, ValueError:
             return None
-        if value <= self._off_value + self._margin:
+        if value <= self._off_for(state) + self._margin:
             return False
         if value < self._on_value - self._margin and state.attributes.get("hvac_action") is not None:
             return self._acts(state)  # somebody chose a setting in between: see what it does with it
@@ -59,7 +89,7 @@ class HeatSource:
         if told is None or self.domain not in VALUE_DOMAINS or state.state == "off":
             return None if told is None else told == heat
         value = float(state.attributes["temperature"] if self.domain == "climate" else state.state)
-        return value >= self._on_value - self._margin if heat else value <= self._off_value + self._margin
+        return value >= self._on_value - self._margin if heat else value <= self._off_for(state) + self._margin
 
     @staticmethod
     def _acts(state: State) -> bool:
@@ -74,17 +104,25 @@ class HeatSource:
 
     async def async_set(self, heat: bool, context: Context | None = None) -> None:
         """Switch it. Raises when the service call fails."""
-        value = self._on_value if heat else self._off_value
-        data = {ATTR_ENTITY_ID: self.entity_id}
-        if self.domain == "climate":
-            state = self._hass.states.get(self.entity_id)
-            if heat and state is not None and state.state == "off":
-                await self._hass.services.async_call(
-                    "climate", "set_hvac_mode", {**data, "hvac_mode": "heat"}, blocking=True, context=context
-                )
-            service, data = "set_temperature", {**data, "temperature": value}
-        elif self.domain in VALUE_DOMAINS:
-            service, data = "set_value", {**data, "value": value}
-        else:
-            service = "turn_on" if heat else "turn_off"
-        await self._hass.services.async_call(self.domain, service, data, blocking=True, context=context)
+        if self.domain not in VALUE_DOMAINS:
+            await self._call("turn_on" if heat else "turn_off", context)
+            return
+        state = self._hass.states.get(self.entity_id)
+        value = self._on_value if heat else self._off_for(state)
+        if self.domain != "climate":
+            await self._call("set_value", context, value=value)
+            return
+        if heat and state is not None and state.state == "off":
+            await self._call("set_hvac_mode", context, hvac_mode="heat")
+        try:
+            await self._call("set_temperature", context, temperature=value)
+        except (ServiceValidationError, vol.Invalid) as err:
+            if heat or state is None or "off" not in (state.attributes.get("hvac_modes") or ()):
+                raise
+            _LOGGER.warning("%s refused the setting for off, turning it off completely: %s", self.entity_id, err)
+            await self._call("set_hvac_mode", context, hvac_mode="off")
+
+    async def _call(self, service: str, context: Context | None, **data: str | float) -> None:
+        await self._hass.services.async_call(
+            self.domain, service, {ATTR_ENTITY_ID: self.entity_id, **data}, blocking=True, context=context
+        )

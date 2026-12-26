@@ -66,7 +66,8 @@
     "error": {
       "own_entity": "Deze thermostaat is van Adaptive Heating zelf.",
       "same_sensor": "Kies een andere sensor dan de kamersensor.",
-      "on_not_above_off": "De stand voor aan moet hoger zijn dan die voor uit."
+      "on_not_above_off": "De stand voor aan moet hoger zijn dan die voor uit.",
+      "outside_range": "De warmtebron aanvaardt alleen standen van {lowest} tot {highest}. Ze zou weigeren om uit te gaan, of om aan te gaan."
     },
     "abort": {
       "already_configured": "Een ander item van Adaptive Heating gebruikt deze warmtebron al.",
@@ -213,6 +214,10 @@
     "source_not_following": {
       "title": "{name}: de warmtebron volgt niet",
       "description": "`{source}` neemt de commando's niet over en verwarmt dus misschien nog. Controleer het toestel, en of een andere automatisering het ook schakelt."
+    },
+    "setting_out_of_range": {
+      "title": "{name}: de warmtebron aanvaardt een stand niet",
+      "description": "De stand voor aan of voor uit ligt buiten het bereik van `{source}`. Adaptive Heating kan ze dan misschien niet meer uitzetten en zet ze daarom niet aan. Kies **Herconfigureren** in het menu van dit item en stel standen binnen het bereik in."
     },
     "schedule_unavailable": {
       "title": "{name}: het schema is niet te lezen",
