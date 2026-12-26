@@ -30,10 +30,10 @@ class ValueDescription(SensorEntityDescription):
 
 
 def _next_burn(heating: AdaptiveHeating) -> datetime | None:
-    forecast = heating.engine.forecast
-    if forecast is None or forecast.plan is None or forecast.plan.start is None or not heating.engine.model_trusted:
+    plan = heating.engine.plan
+    if plan is None or plan.start is None:
         return None
-    return dt_util.utc_from_timestamp(forecast.made_at + forecast.plan.start * 60)
+    return dt_util.utc_from_timestamp(heating.engine.forecast.made_at + plan.start * 60)
 
 
 VALUES = (

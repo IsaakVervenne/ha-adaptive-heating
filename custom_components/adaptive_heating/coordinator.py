@@ -300,8 +300,9 @@ class AdaptiveHeating:
         targets = await self._targets(now)
         heating = self._told if self._told is not None else bool(self._sent)
         since_minutes = (now - self._told_since) / 60
-        if new_sample:
+        if new_sample or not self.engine.planned_for(targets):
             await self._forecast(now, targets, heating, since_minutes)
+        if new_sample:
             self._start_fit(now)
 
         decision = self.engine.decide(

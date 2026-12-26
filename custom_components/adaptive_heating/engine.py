@@ -42,6 +42,7 @@ class Engine:
         self.controller = Controller()
         self.params: np.ndarray | None = None
         self.forecast: Forecast | None = None
+        self.plan: Plan | None = None  # the plan behind the last decision, None when the rules decided
         self._place = (latitude, longitude)
 
     # Called every five minutes ------------------------------------------------------------------------------------
@@ -109,19 +110,21 @@ class Engine:
         error = self.forecast.error if self.forecast else None
         return error is not None and error <= self.max_model_error
 
+    def planned_for(self, targets: Targets) -> bool:
+        """True when the last forecast was made for these targets."""
+        return self.forecast is not None and [t for _, t in self.forecast.targets] == [t for _, t in targets]
+
     def decide(self, inputs: Inputs) -> Decision:
         """Decide on the plan when it is fresh, belongs to these targets and the model is trusted; else on the rules."""
-        forecast = self.forecast
         usable = (
             self.use_model
             and self.model_trusted
-            and inputs.now - forecast.made_at < _PLAN_VALID
-            and [t for _, t in forecast.targets] == [t for _, t in inputs.targets]
+            and inputs.now - self.forecast.made_at < _PLAN_VALID
+            and self.planned_for(inputs.targets)
         )
+        self.plan = self.forecast.plan if usable else None
         return self.controller.decide(
-            replace(inputs, plan=forecast.plan if usable else None, charge=self.learner.charge),
-            self.settings,
-            self.learner.learned,
+            replace(inputs, plan=self.plan, charge=self.learner.charge), self.settings, self.learner.learned
         )
 
     # Storage ------------------------------------------------------------------------------------------------------

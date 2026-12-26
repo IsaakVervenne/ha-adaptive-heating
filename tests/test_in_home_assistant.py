@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
+import numpy as np
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
@@ -13,6 +14,7 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
+from homeassistant.util.dt import utcnow
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.adaptive_heating.const import DOMAIN
@@ -292,6 +294,25 @@ async def test_broken_forecast_falls_back_to_the_rules(
     assert engine.forecast is None
     assert state(hass, BOILER) == "on"
     assert state(hass, "sensor.my_room_decided_by") == "rules"
+
+
+async def test_a_new_target_gets_a_new_plan_at_once(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A burn planned for the old target may not stay on the screen."""
+    entry = await set_up(hass, control=False)
+    engine = entry.runtime_data.engine
+    start = int(utcnow().timestamp() // 300) - 288
+    steps = np.arange(289)
+    heat = (steps // 12 % 4 == 0).astype(float)
+    engine.start_from_history(start, 19 + 0.5 * np.sin(steps / 24), np.full(289, 5.0), heat)
+    engine.params, engine.max_model_error = PRIOR, 9.0
+    await pass_time(hass, freezer, 6, room=19.0)
+    assert engine.plan is not None
+    assert state(hass, "sensor.my_room_next_burn") != "unknown"
+    await call(hass, "climate", "set_temperature", THERMOSTAT, temperature=10)
+    assert engine.planned_for([(0, 10.0)])
+    assert state(hass, "sensor.my_room_next_burn") == "unknown"
+    await call(hass, "switch", "turn_off", "switch.my_room_use_the_model")
+    assert engine.plan is None
 
 
 # Stopping and restarting ------------------------------------------------------------------------------------------
