@@ -374,7 +374,7 @@ async def test_restart_with_the_sensor_gone_stops_a_burn_left_on(
 async def test_unreadable_storage_starts_again(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, hass_storage: dict[str, Any]
 ) -> None:
-    """Without the stored choice it only observes."""
+    """What was learned is lost, what the user chose is kept."""
     entry = await set_up(hass)
     await hass.config_entries.async_unload(entry.entry_id)
     hass_storage[f"{DOMAIN}.{entry.entry_id}"]["data"]["engine"] = {"log": "garbage"}
@@ -382,6 +382,7 @@ async def test_unreadable_storage_starts_again(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert len(entry.runtime_data.engine.log) == 1
+    assert state(hass, CONTROL) == "on"
 
 
 async def test_removing_deletes_what_was_learned(hass: HomeAssistant, hass_storage: dict[str, Any]) -> None:

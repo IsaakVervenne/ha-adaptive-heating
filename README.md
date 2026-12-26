@@ -62,8 +62,8 @@ Home Assistant.
 5. Turn off your old heating automation and turn on **Control heating**.
 
 The status says **Decided by: Rules** at first. It changes to **Model** when there is a model whose forecasts of the
-last 18 hours were good enough. With some days of history this can happen within minutes, otherwise it takes a few days
-of heating.
+last 18 hours were good enough. With some days of history this can happen within minutes. Otherwise it takes at least a
+day of normal heating.
 
 ### Entities
 
@@ -111,7 +111,8 @@ Some risks remain that software in Home Assistant cannot cover:
 - If Home Assistant crashes or loses its connection during a burn, a plain switch stays on. Use a device with an auto-off
   timer, set it to for example 30 minutes, and let the integration repeat the on command every 10 minutes. Or keep a
   thermostat in series that limits the temperature.
-- Off means no frost protection. The heating system must have its own. If you control the setpoint of a thermostat, choose
+- Frost protection must come from the heating system itself. The integration does heat a room below 7 °C, also with a window
+  open, but only while it is in control, turned on and has a working sensor. If you control the setpoint of a thermostat, choose
   a low value that still protects against frost.
 - Never use it to bypass the limiter, flame protection or pressure protection of a boiler. Leave work on a gas boiler or
   mains voltage to a professional.
@@ -150,6 +151,8 @@ They say nothing about other integrations or about energy savings in a real hous
 - It handles one room and one on/off source per entry. It has no cooling, no modulating control and no radiator valves.
 - Two entries cannot share a heat source.
 - Heat pumps and underfloor heating are too slow for its planning horizon of a few hours.
+- A sensor that reports in coarse steps, such as 0.5 °C, can look stuck when the room warms up very slowly. Heating then
+  stops until the value changes.
 - It does not know the weather forecast. The outdoor temperature is assumed to stay the same for the next hours.
 - Settings are in °C. Sensors in °F are converted.
 - The automated tests run on Home Assistant 2026.10.4. Setup, options, a restart and a burn were also tried by hand on
