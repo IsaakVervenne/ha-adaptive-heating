@@ -106,7 +106,7 @@ class Engine:
             and [t for _, t in forecast.targets] == [t for _, t in inputs.targets]
         )
         return self.controller.decide(
-            replace(inputs, plan=forecast.plan if usable else None), self.settings, self.learner.learned
+            replace(inputs, plan=forecast.plan if usable else None, charge=self.learner.charge), self.settings, self.learner.learned
         )
 
     # Storage ------------------------------------------------------------------------------------------------------

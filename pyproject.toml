@@ -1,0 +1,32 @@
+[project]
+name = "ha-adaptive-heating"
+version = "0.1.0"
+description = "Home Assistant integration that learns how a room warms up and plans when to heat it"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Isaak Vervenne" }, { name = "Tobe Thieren" }]
+requires-python = ">=3.14.2"
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/IsaakVervenne/ha-adaptive-heating"
+
+[dependency-groups]
+dev = ["pytest-homeassistant-custom-component==0.13.375", "ruff==0.15.0"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+markers = ["slow: closed-loop runs of several simulated weeks"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF", "ASYNC", "PT", "RET", "N"]
+ignore = ["N803", "N806", "RUF001", "RUF002", "RUF003", "RET505"]

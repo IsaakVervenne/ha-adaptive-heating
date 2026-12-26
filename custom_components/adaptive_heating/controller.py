@@ -73,6 +73,7 @@ class Inputs:
     heating: bool
     since_minutes: float  # how long the heat source has been in its current state
     enabled: bool = True
+    charge: float = 0.0  # how warm the radiator is, 0 to 1
     plan: Plan | None = None  # only when it is fresh and the model may steer
     window_open: bool = False
     sudden_drop: bool = False
@@ -195,7 +196,7 @@ class Controller:
         rise: tuple[float, float] | None,
     ) -> Decision:
         room = inputs.room
-        coming = room + (learned.expected_rise(inputs.since_minutes) if inputs.heating else 0)
+        coming = room + learned.expected_rise(inputs.charge)
         if rise is None:
             self.state.preheating = False
         else:
@@ -211,7 +212,7 @@ class Controller:
             if coming >= target + 0.1:
                 return Decision(False, Reason.WARM_ENOUGH, Source.RULES)
             return Decision(True, Reason.TOO_COLD, Source.RULES)
-        if room < target - settings.tolerance:
+        if coming < target - settings.tolerance:
             return Decision(True, Reason.TOO_COLD, Source.RULES)
         return Decision(False, Reason.WARM_ENOUGH, Source.RULES)
 

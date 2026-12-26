@@ -20,7 +20,7 @@ class House:
     """Advance with `step`, read with `sensor` and `outdoor`."""
 
     room: float = 17.0
-    heater: float = 1.0  # 1 is a normal radiator
+    heater: float = 1.0  # 1 warms the room by almost 2 K/h with 0.3 K of after-heat, 0.4 is undersized
     leak: float = 1.0
     outdoor_mean: float = 4.0
     seed: int = 1
@@ -49,7 +49,7 @@ class House:
     @property
     def sensor(self) -> float:
         """What a cheap sensor reports."""
-        return round(self.measured + self._random.normal(0, 0.03), 1)
+        return round(float(self.measured + self._random.normal(0, 0.03)), 1)
 
     def step(self, heat: bool, seconds: int = 60) -> None:
         """Move on by one minute."""
@@ -62,15 +62,15 @@ class House:
         sun = max(0.0, math.sin(math.pi * (hour - 8) / 9)) * (1 - self._cloud) * 0.8 if 8 < hour < 17 else 0.0
         supply = 60.0 if heat else self.water
         self.water += dt * ((supply - self.water) * 6 - (self.water - self.metal) * 4)
-        self.metal += dt * ((self.water - self.metal) * 4 - (self.metal - self.room) * 1.6)
-        loss = 0.10 * self.leak + (2.5 if self.window_open else 0)
+        self.metal += dt * ((self.water - self.metal) * 4 - (self.metal - self.room) * 0.8)
+        loss = 0.08 * self.leak + (2.5 if self.window_open else 0)
         self.room += dt * (
-            self.heater * 0.13 * (self.metal - self.room)
-            - 1.2 * (self.room - self.plaster)
+            self.heater * 0.15 * (self.metal - self.room)
+            - 1.0 * (self.room - self.plaster)
             - loss * (self.room - self.outdoor)
             + sun
             + self._gain
         )
-        self.plaster += dt * (0.35 * (self.room - self.plaster) - 0.12 * (self.plaster - self.brick))
-        self.brick += dt * (0.03 * (self.plaster - self.brick) - 0.004 * (self.brick - self.outdoor))
+        self.plaster += dt * (0.3 * (self.room - self.plaster) - 0.08 * (self.plaster - self.brick))
+        self.brick += dt * (0.02 * (self.plaster - self.brick) - 0.002 * (self.brick - self.outdoor))
         self.measured += dt * 8 * (self.room - self.measured)

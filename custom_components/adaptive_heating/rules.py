@@ -7,9 +7,11 @@ heat source stops because the radiator is still warm.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+import math
 
 DEAD_TIME = 15  # minutes before the room reacts
 _FULL_CHARGE = 30  # minutes after which a radiator counts as fully warm
+_COOL_DOWN = 45  # minutes in which a warm radiator loses about two thirds of its charge
 _FOLLOW = 90  # minutes the room is followed after a burn
 _MAX_GAP = 1200  # seconds; a longer gap means we missed part of the cycle
 
@@ -19,18 +21,17 @@ class Learned:
     """What the rules know about the room. The defaults are cautious guesses."""
 
     rate: float = 1.5  # K per hour while heating, after the dead time
-    after_heat: float = 0.3  # K the room still rises after a full burn
+    after_heat: float = 0.3  # K the room still rises when a fully warm radiator is switched off
     rate_count: int = 0
     after_heat_count: int = 0
 
-    def expected_rise(self, minutes_on: float) -> float:
-        """How far the room still rises if the heat source stops now."""
-        return self.after_heat * min(1.0, minutes_on / _FULL_CHARGE)
+    def expected_rise(self, charge: float) -> float:
+        """How far the room still rises without more heat. `charge` is how warm the radiator is, 0 to 1."""
+        return self.after_heat * charge
 
     def preheat_minutes(self, room: float, goal: float) -> float:
-        """Time needed to reach `goal`, counting on the after-heat for the last part."""
-        missing = goal - self.after_heat - room
-        return DEAD_TIME + max(0.0, missing) / self.rate * 60
+        """Time needed to reach `goal`. The after-heat is left out: it comes too, but later than the burn."""
+        return DEAD_TIME + max(0.0, goal - room) / self.rate * 60
 
 
 class RuleLearner:
@@ -38,10 +39,11 @@ class RuleLearner:
 
     def __init__(self, learned: Learned | None = None) -> None:
         self.learned = learned or Learned()
+        self.charge = 0.0  # how warm the radiator is, 0 to 1; also when it was switched off shortly ago
         self._last: float | None = None
         self._on_since: float | None = None
         self._warm: tuple[float, float] | None = None  # time and temperature after the dead time
-        self._off: tuple[float, float, float] | None = None  # time, temperature, minutes on
+        self._off: tuple[float, float, float] | None = None  # time, temperature, charge
         self._peak = 0.0
 
     def as_dict(self) -> dict:
@@ -50,8 +52,14 @@ class RuleLearner:
 
     def update(self, now: float, room: float | None, heating: bool, disturbed: bool = False) -> None:
         """Feed one sample. A gap, a missing value or a disturbance drops the running cycle."""
-        gap = self._last is not None and now - self._last > _MAX_GAP
+        passed = 0.0 if self._last is None else max(0.0, now - self._last)
+        gap = passed > _MAX_GAP
         self._last = now
+        charge_before = self.charge
+        if heating:
+            self.charge = min(1.0, self.charge + passed / 60 / _FULL_CHARGE)
+        else:
+            self.charge *= math.exp(-passed / 60 / _COOL_DOWN)
         if room is None or disturbed or gap:
             self._on_since = self._warm = self._off = None
             return
@@ -66,7 +74,7 @@ class RuleLearner:
             return
         if self._on_since is not None:
             self._finish_rate(now, room)
-            self._off = (now, room, (now - self._on_since) / 60)
+            self._off = (now, room, charge_before)
             self._peak = room
             self._on_since = self._warm = None
         elif self._off:
@@ -87,11 +95,11 @@ class RuleLearner:
             self.learned.rate_count += 1
 
     def _finish_after_heat(self, now: float) -> None:
-        off_at, room_at_off, minutes_on = self._off
+        off_at, room_at_off, charge = self._off
         self._off = None
-        if minutes_on < 25 or now - off_at < 45 * 60:
+        if charge < 0.5 or now - off_at < 45 * 60:
             return
-        rise = (self._peak - room_at_off) / min(1.0, minutes_on / _FULL_CHARGE)
+        rise = (self._peak - room_at_off) / charge
         rise = min(1.5, max(0.0, rise))
         self.learned.after_heat = round(0.7 * self.learned.after_heat + 0.3 * rise, 3)
         self.learned.after_heat_count += 1

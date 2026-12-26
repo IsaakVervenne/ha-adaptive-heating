@@ -14,12 +14,12 @@ import numpy as np
 
 STEP = 5
 HOLD_HORIZON = 150  # minutes looked ahead while holding a temperature
-AFTER_RISE = 15  # minutes past the start of a warmer block that a warm-up is judged on
+AFTER_RISE = 60  # minutes past the start of a warmer block that count: too short and staying cold looks cheap
 
 _STARTS = [0, 5, 10, 15, 20, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 210, 240, 270, 300, 330]
 _LENGTHS = [5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 90, 105, 120, 150, 180, 210, 240, 300, 360]
 _COST_START = 8.0  # one extra start of the heat source
-_COST_TOO_COLD = 240.0  # per K*h below the lower bound
+_COST_TOO_COLD = 600.0  # per K*h below the lower bound
 _COST_TOO_WARM = 400.0  # per K*h above the upper bound
 _COST_WARMTH = 3.0  # per K*h of room temperature: a warmer room loses more heat, so later warm-ups win
 

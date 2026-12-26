@@ -48,6 +48,7 @@ def run(
     days: float,
     read: Callable[[House], float | None] = lambda house: house.sensor,
     heating: bool = False,
+    learn_model: bool = True,
 ) -> Result:
     """Closed loop for some days."""
     result = Result()
@@ -60,7 +61,7 @@ def run(
         engine.record(now, room, house.outdoor, on_seconds / 300, disturbed=False)
         targets = targets_at(now)
         since_minutes = (now - since) / 60
-        if (now - START) % DAY == 3 * 3600:
+        if learn_model and (now - START) % DAY == 3 * 3600:
             fitted = engine.fit(engine.series())
             if fitted is not None:
                 engine.params = fitted
