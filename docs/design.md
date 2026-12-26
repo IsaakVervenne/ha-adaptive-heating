@@ -2,9 +2,9 @@
 
 ## Where this comes from
 
-Two students share a house where one on/off boiler heats several rooms. The boiler is switched by a stepper motor that
-turns the knob of a wall thermostat. Their control grew in Home Assistant automations, templates and a Python script. It
-ended up as four parts:
+It started as the heating of a student room, where one on/off boiler warms more than one room and a stepper motor turns
+the knob of its wall thermostat. That control grew in Home Assistant automations, templates and a Python script, and
+ended up with four parts:
 
 1. **What is wanted:** a week schedule, who is home, manual changes, one-off changes for a day, and which room counts.
 2. **When to burn:** a small thermal model per room, fitted every night on the last ten days. Every five minutes a
@@ -19,10 +19,10 @@ ended up as four parts:
 | In the original | Here |
 |---|---|
 | Stepper on a thermostat knob, fixed setpoints | Any `switch`, `input_boolean`, `number`, `input_number` or `climate` |
-| Weighted mix of four cheap sensors per room | One room sensor and an optional backup. Combine sensors with a Home Assistant helper |
-| Two named occupants, each with their own comfort temperature | A list of people or presence sensors, one away temperature |
+| Weighted mix of several cheap sensors | One room sensor and an optional backup. Combine sensors with a Home Assistant helper |
+| Settings per person | A list of people or presence sensors, one away temperature |
 | Choosing which of two rooms controls the boiler | One control room per entry, plus optional rooms that may not get too hot |
-| Which radiators are open, neighbouring rooms, computer power use as model inputs | Left out. A slow correction term absorbs heat the model cannot explain |
+| Which radiators are open and other extra model inputs | Left out. A slow correction term absorbs heat the model cannot explain |
 | Evening mode, one-off day changes, radiator planning | Left out. The schedule helper and a manual target cover most of it |
 
 ## Form: a custom integration
@@ -40,11 +40,13 @@ stored state, translations, and code that can be tested without a house.
 | `rules.py` | Fallback rules and what they learn | no |
 | `controller.py` | One decision per run, safety checks last | no |
 | `sample_log.py` | Five-minute log of room, outdoor and heating | no |
-| `schedule.py` | Turn the schedule helper into targets for the next hours | almost not |
-| `coordinator.py` | Read entities, run the above, switch the heat source, store state | yes |
+| `schedule.py` | Turn the schedule helper into targets for the next hours | no |
+| `engine.py` | Ties the parts above together. The coordinator and the simulation both drive it | no |
+| `coordinator.py` | Reads entities every minute, runs the engine, switches the heat source, stores state | yes |
+| `history.py` | Fills the log from the recorder at first setup | yes |
 | `climate.py`, `sensor.py`, `binary_sensor.py`, `switch.py` | Entities | yes |
 
-The first four take numbers and return numbers. That is what makes the closed-loop test possible: a simulated room, with
+The parts above `coordinator.py` take numbers and return numbers. That is what makes the closed-loop test possible: a simulated room, with
 other physics than the model assumes, runs for days in seconds.
 
 ## The model
