@@ -212,7 +212,8 @@ class AdaptiveHeating:
         await self._store.async_remove()
 
     async def _on_time(self, _: datetime) -> None:
-        await self.async_run()
+        if not self._lock.locked():  # a slow run is still busy: the next minute comes soon enough
+            await self.async_run()
 
     async def _on_change(self, event) -> None:
         if event.data["entity_id"] == self.entry.data.get(CONF_SCHEDULE):

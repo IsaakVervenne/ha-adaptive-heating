@@ -96,7 +96,7 @@ def test_model_steers_again_soon_after_a_short_outage() -> None:
     for _ in range(20):
         house.step(False)
     result = run(engine, house, 0.25)
-    assert Source.MODEL in result.source[:4]
+    assert Source.MODEL in result.source[:2]
 
 
 def test_window_left_open() -> None:

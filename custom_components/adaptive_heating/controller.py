@@ -176,13 +176,13 @@ class Controller:
     @staticmethod
     def _follow_plan(inputs: Inputs, settings: Settings, target: float, rise: tuple[float, float] | None) -> Decision:
         plan, room = inputs.plan, inputs.room
-        if room < target - settings.tolerance - _MODEL_NET:
-            return Decision(True, Reason.TOO_COLD, Source.RULES)
-        if room >= max(target, rise[1] if rise else target) + settings.max_overshoot:
-            return Decision(False, Reason.WARM_ENOUGH, Source.RULES)
         if plan.heat_now:
+            if room >= max(target, rise[1] if rise else target) + settings.max_overshoot:
+                return Decision(False, Reason.WARM_ENOUGH, Source.RULES)
             warming_up = rise is not None and room >= target
             return Decision(True, Reason.PREHEATING if warming_up else Reason.PLANNED_BURN, Source.MODEL)
+        if room < target - settings.tolerance - _MODEL_NET:
+            return Decision(True, Reason.TOO_COLD, Source.RULES)
         return Decision(False, Reason.NOT_NEEDED if plan.start is None else Reason.PLANNED_LATER, Source.MODEL)
 
     def _follow_rules(

@@ -49,7 +49,7 @@ async def pass_time(hass: HomeAssistant, freezer: FrozenDateTimeFactory, minutes
         if room is not None:
             set_room(hass, room if isinstance(room, str) else room + 0.1 * (minute // 10 % 2))
         async_fire_time_changed(hass)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)  # timers run in the background
 
 
 async def set_up(
