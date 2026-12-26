@@ -155,8 +155,8 @@ They say nothing about other integrations or about energy savings in a real hous
   stops until the value changes.
 - It does not know the weather forecast. The outdoor temperature is assumed to stay the same for the next hours.
 - Settings are in °C. Sensors in °F are converted.
-- The automated tests run on Home Assistant 2026.10.4. Setup, options, a restart and a burn were also tried by hand on
-  2026.12.3.
+- The automated tests run on Home Assistant 2026.10.4. Setup, options, a restart, the start of a burn and a failing
+  sensor were also tried in a test installation of 2026.12.3 with a simulated room.
 
 ## Development
 
